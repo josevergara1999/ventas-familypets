@@ -4284,7 +4284,12 @@ if(n.ok){guardaSes(await n.json());return pide(ruta,o,true)}guardaSes(null);ingr
 const t=await r.text(),d=t?JSON.parse(t):null;
 if(!r.ok)throw new Error(d?.error_description||d?.msg||d?.message||"Error "+r.status);
 return d}
-const aal=()=>{try{return JSON.parse(atob(ses.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).aal}catch(e){return ""}};
+const ficha_=()=>{try{return JSON.parse(atob(ses.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")))}catch(e){return {}}};
+const aal=()=>ficha_().aal||"";
+/* el catálogo viene entero en un pedido; en la caja se va trayendo mientras el vendedor escribe su clave */
+let previo=null;
+const pideCatalogo=()=>pide("/rest/v1/rpc/catalogo",{body:{}});
+const adelanta=()=>{if(esCaja&&ses&&!previo)previo={t:Date.now(),p:pideCatalogo().catch(()=>null)}};
 
 document.head.insertAdjacentHTML("beforeend",`<style>.ent{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:18px;overflow:auto;background:linear-gradient(160deg,#1c2a8a,#2f44d6)}
 .ent form{width:min(360px,100%);background:#fff;color:#1b1f3b;border-radius:24px;padding:28px 24px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 60px rgba(8,14,60,.35);animation:entsube .3s ease both}
@@ -4319,12 +4324,12 @@ const l=await pide("/rest/v1/rpc/lista_vendedores",{body:{}});if(!l.length)retur
 const v=l.find(x=>sinTildes(x.nombre)===sinTildes(nombre));if(!v)throw new Error("Nombre o clave incorrectos");
 const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:clave}});if(!r.ok)throw new Error(r.motivo==="Clave incorrecta"?"Nombre o clave incorrectos":r.motivo);
 sessionStorage.setItem("fp-vend",v.id);await abrir()}
-function ingreso(){const f=hoja(`<h1>Family Pet's</h1><p>${hayCaja()?"Entra con tu nombre y clave":"Entra para usar el panel"}</p><input name="c" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Nombre o correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>`,async f=>{
+function ingreso(){adelanta();const f=hoja(`<h1>Family Pet's</h1><p>${hayCaja()?"Entra con tu nombre y clave":"Entra para usar el panel"}</p><input name="c" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Nombre o correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>`,async f=>{
 const quien=f.c.value.trim();if(!quien.includes("@"))return entraNombre(quien,f.k.value);
-esCaja=false;ses=null;guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:quien,password:f.k.value}}));await sigue()})}
+esCaja=false;ses=null;previo=null;guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:quien,password:f.k.value}}));await sigue()})}
 const campoCod=`<input class="cod" name="n" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>`;
 async function verifica(id,n){const ch=await pide(`/auth/v1/factors/${id}/challenge`,{body:{}});guardaSes(await pide(`/auth/v1/factors/${id}/verify`,{body:{challenge_id:ch.id,code:n}}));await abrir()}
-const perfilDe=async()=>{const yo=(await pide("/auth/v1/user")).id;return (await pide(`/rest/v1/perfiles?select=nombre,admin,local_id&usuario=eq.${yo}`))[0]};
+const perfilDe=async()=>{const yo=ficha_().sub||(await pide("/auth/v1/user")).id;return (await pide(`/rest/v1/perfiles?select=nombre,admin,local_id&usuario=eq.${yo}`))[0]};
 /* solo el administrador pasa por Google Authenticator; la caja se protege por el computador aprobado */
 async function sigue(){const p=await perfilDe();if(p&&!p.admin){const s=ses;if(!esCaja){sessionStorage.removeItem("fp-ses");esCaja=true}guardaSes(s);return abrir()}return segundo()}
 async function segundo(){const u=await pide("/auth/v1/user"),fs=u.factors||[],ok=fs.find(x=>x.factor_type==="totp"&&x.status==="verified");
@@ -4346,18 +4351,14 @@ for(let i=S.prods.length-1;i>=0;i--)if(/ \(ejemplo\)$/.test(S.prods[i].nombre))S
 for(const m of [BAR,MAS]){const i=m.findIndex(x=>x[0]==="fidelizacion");if(i>=0)m.splice(i,1)}
 document.head.insertAdjacentHTML("beforeend","<style>.pruebas{display:none!important}</style>");
 
-async function todo(ruta){const l=[];for(let d=0;;d+=1000){const p=await pide(ruta+`&limit=1000&offset=${d}`);l.push(...p);if(p.length<1000)return l}}
 async function abrir(){
 hoja(`<h1>Family Pet's</h1><p>Cargando productos…</p><button type="button" class="sec">Salir</button>`,()=>{}).querySelector(".sec").onclick=cerrarCuenta;
 const perf=await perfilDe();
 if(!perf){hoja(`<h1>Sin permiso</h1><p>Tu cuenta entró bien, pero todavía no tiene un local asignado.</p><button type="submit">Salir</button>`,cerrarCuenta);return}
 if(!perf.admin){const e=await pide("/rest/v1/rpc/pedir_equipo",{body:{p_nombre:(navigator.userAgentData?.platform||navigator.platform||"")+(/Mobi/.test(navigator.userAgent)?" · teléfono":" · computador")}});
 if(!e.aprobado){const h=hoja(`<h1>Computador no autorizado</h1><p>Tu cuenta solo funciona en los computadores aprobados de tu sucursal. Pide al administrador que apruebe este código:</p><input class="cod" value="${esc(e.codigo)}" readonly><button type="submit">Ya lo aprobaron</button><button type="button" class="sec">Salir</button>`,abrir);h.querySelector(".sec").onclick=cerrarCuenta;return}}
-const [prods,costos,stock]=await Promise.all([todo("/rest/v1/productos?select=id,codigo,nombre,precio,categoria,subcategoria&order=id"),perf.admin?todo("/rest/v1/costos?select=producto_id,neto&order=producto_id"):[],todo("/rest/v1/stock?select=producto_id,local_id,cantidad&cantidad=neq.0&order=producto_id,local_id")]);
-const costo=new Map(costos.map(c=>[c.producto_id,+c.neto])),st=new Map();
-for(const s of stock){let a=st.get(s.producto_id);if(!a)st.set(s.producto_id,a=SUC.map(()=>0));a[s.local_id]=+s.cantidad}
-aplicaStock(prods.map(p=>[p.codigo,p.nombre,+p.precio,costo.get(p.id)||0,"",st.get(p.id)||SUC.map(()=>0),p.categoria,p.subcategoria,p.id]));
-await leeVendedores();
+const [filas]=await Promise.all([(async()=>{let f=null;if(previo&&!perf.admin&&Date.now()-previo.t<60000)f=await previo.p;previo=null;return f||pideCatalogo()})(),leeVendedores()]);
+aplicaStock(filas.map(([codigo,nombre,precio,costo,cat,sc,id,st])=>[codigo,nombre,+precio,+costo,"",SUC.map((_,k)=>+((st||{})[k]||0)),cat,sc,id]));
 if(!perf.admin){vendedor=vendedores.find(v=>String(v.id)===sessionStorage.getItem("fp-vend"))||null;if(!vendedor&&vendedores.length){sessionStorage.removeItem("fp-vend");return ingreso()}entraPerfil(perf.local_id)}else{await leeEquipos();pintar();const n=equipos.filter(e=>!e.aprobado).length;if(n)aviso(`${n} computador${n>1?"es":""} por aprobar: míralo en Sucursales`)}
 velo.remove();velo=null;
 document.body.insertAdjacentHTML("beforeend",`<div class="conec"><i></i><span>${esc(vendedor?vendedor.nombre:perf.nombre)} · solo el conteo se guarda</span><button type="button">Salir</button></div>`);
@@ -4369,13 +4370,18 @@ let vendedores=[],vendedor=null;
 const leeVendedores=async()=>{vendedores=await pide("/rest/v1/rpc/lista_vendedores",{body:{}})};
 function ponVendedor(v){vendedor=v;sessionStorage.setItem("fp-vend",v.id);const n=$(".conec span");if(n)n.textContent=v.nombre+" · solo el conteo se guarda";pintar()}
 function ventana(html){const m=document.createElement("div");m.className="velo clavev";m.innerHTML=html;document.body.appendChild(m);return m}
-function pideClave(v,alCancelar){const m=ventana(`<form class="card" role="dialog" aria-label="Clave de ${esc(v.nombre)}"><h2>${esc(v.nombre)}</h2><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Clave" required><div class="err" role="alert"></div><div class="bts"><button type="button" class="g">Cancelar</button><button type="submit" class="b">Entrar</button></div></form>`);
-const f=m.firstChild,i=f.querySelector("input"),err=f.querySelector(".err"),b=f.querySelector("[type=submit]"),cierra=()=>{m.remove();if(alCancelar)alCancelar();else pintar()};
-f.querySelector(".g").onclick=cierra;m.onkeydown=e=>{if(e.key==="Escape")cierra()};
-f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err.textContent="";
+function pideClave(v,alCancelar){const ini=v.nombre.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+const m=ventana(`<form class="card" role="dialog" aria-label="Clave de ${esc(v.nombre)}"><button type="button" class="cx" aria-label="Cancelar">✕</button><div class="ava">${esc(ini)}</div><h2>${esc(v.nombre)}</h2><p>Escribe tu clave</p>
+<label class="puntos"><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Clave" required><i></i><i></i><i></i><i></i><i></i><i></i></label><div class="err" role="alert"></div>
+<button type="submit" class="ent_">Entrar</button><small>¿La olvidaste? Pídele al administrador que te ponga una nueva.</small></form>`);
+const f=m.firstChild,i=f.querySelector("input"),err=f.querySelector(".err"),b=f.querySelector("[type=submit]"),caja=f.querySelector(".puntos"),cierra=()=>{m.remove();if(alCancelar)alCancelar();else pintar()};
+const pinta=()=>{i.value=i.value.replace(/\D/g,"");caja.querySelectorAll("i").forEach((p,k)=>p.className=k<i.value.length?"on":k>3?"extra":"");b.classList.toggle("listo",i.value.length>=4)};
+i.oninput=()=>{err.textContent="";pinta()};pinta();
+f.querySelector(".cx").onclick=cierra;m.onclick=e=>{if(e.target===m)cierra()};m.onkeydown=e=>{if(e.key==="Escape")cierra()};
+f.onsubmit=async e=>{e.preventDefault();if(b.disabled||i.value.length<4)return;b.disabled=true;err.textContent="";
 try{const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:i.value}});if(!r.ok)throw new Error(r.motivo);m.remove();ponVendedor(v);aviso("Atiende "+v.nombre)}
-catch(x){err.textContent=x.message;b.disabled=false;i.value="";i.focus()}};
-i.focus();entra(f,"scale(.92)",180)}
+catch(x){err.textContent=x.message;b.disabled=false;i.value="";pinta();anim(caja,[{transform:"translateX(0)"},{transform:"translateX(-12px)"},{transform:"translateX(10px)"},{transform:"translateX(-6px)"},{transform:"translateX(0)"}],340);i.focus()}};
+i.focus();entra(f,"scale(.9) translateY(14px)",220);return m}
 const pintarConVend=pintar;pintar=function(){pintarConVend();if(S.perfil===null)return;
 const q=$(".cab .quienb");if(q){q.disabled=true;q.removeAttribute("onclick");q.title="Este computador es de "+SUC[S.perfil];q.innerHTML=`👤 <b>${esc(SUC[S.perfil])}</b>`}
 const viejo=$(".cab select");if(!viejo)return;if(!vendedores.length){viejo.remove();return}
@@ -4386,15 +4392,25 @@ sel.onchange=()=>{const v=vendedores[+sel.value];sel.value=vendedor?vendedores.i
 /* el administrador crea, cambia y da de baja vendedores desde Usuarios */
 let editando=null;
 VISTAS.usuarios=()=>{const e=vendedores.find(v=>v.id===editando);return `<div class="card"><h2>${e?"Cambiar vendedor":"Nuevo vendedor"}</h2><div class="sub">Entra en la caja de su local con su nombre y una clave de 4 a 6 números.</div>
-<form class="vform" onsubmit="guardaVendedor(event)"><label>Nombre<input name="n" required maxlength="40" autocomplete="off" value="${e?esc(e.nombre):""}"></label><label>Local<select name="l">${SUC.map((s,i)=>`<option value="${i}" ${(e?e.local_id:3)===i?"selected":""}>${s}</option>`).join("")}</select></label><label>Clave<input name="k" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="${e?"sin cambios":"4 a 6 números"}" ${e?"":"required"}></label>
+<form class="vform" onsubmit="guardaVendedor(event)"><label>Nombre<input name="n" required maxlength="40" autocomplete="off" value="${e?esc(e.nombre):""}"></label><label>Local<select name="l">${SUC.map((s,i)=>`<option value="${i}" ${(e?e.local_id:3)===i?"selected":""}>${s}</option>`).join("")}</select></label><label>Correo (para recuperar la clave)<input name="m" type="email" autocomplete="off" placeholder="opcional" value="${e?esc(e.correo||""):""}"></label><label>Clave<input name="k" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="${e?"sin cambios":"4 a 6 números"}" ${e?"":"required"}></label>
 <div class="bts"><button class="b" type="submit">${e?"Guardar":"Crear vendedor"}</button>${e?`<button class="g" type="button" onclick="editaVendedor(null)">Cancelar</button>`:""}</div></form></div>
-<div class="card"><h2>Vendedores</h2>${vendedores.length?vendedores.map(v=>`<div class="eq"><div><b>${esc(v.nombre)}</b><small>${esc(SUC[v.local_id])}</small></div><button class="g" onclick="editaVendedor(${v.id})">Cambiar</button><button class="g d" onclick="quitaVendedor(${v.id})">Dar de baja</button></div>`).join(""):`<div class="vacio">Todavía no hay vendedores.</div>`}</div>`};
+<div class="card"><h2>Vendedores</h2>${vendedores.length?vendedores.map(v=>`<div class="eq"><div><b>${esc(v.nombre)}</b><small>${esc(SUC[v.local_id])}${v.correo?" · "+esc(v.correo):" · sin correo"}</small></div><button class="g" onclick="editaVendedor(${v.id})">Cambiar</button><button class="g d" onclick="quitaVendedor(${v.id})">Dar de baja</button></div>`).join(""):`<div class="vacio">Todavía no hay vendedores.</div>`}</div>`};
 window.editaVendedor=id=>{editando=id;pintar()};
 window.guardaVendedor=async ev=>{ev.preventDefault();const f=ev.target,b=f.querySelector("[type=submit]");if(b.disabled)return;b.disabled=true;
-try{await pide("/rest/v1/rpc/guardar_vendedor",{body:{p_id:editando,p_local:+f.l.value,p_nombre:f.n.value,p_clave:f.k.value}});editando=null;await leeVendedores();pintar();aviso("Vendedor guardado")}catch(e){aviso(e.message,1);b.disabled=false}};
+try{await pide("/rest/v1/rpc/guardar_vendedor",{body:{p_id:editando,p_local:+f.l.value,p_nombre:f.n.value,p_clave:f.k.value,p_correo:f.m.value}});editando=null;await leeVendedores();pintar();aviso("Vendedor guardado")}catch(e){aviso(e.message,1);b.disabled=false}};
 window.quitaVendedor=async id=>{const v=vendedores.find(x=>x.id===id);if(!confirm(`¿Dar de baja a ${v.nombre}?`))return;
 try{await pide("/rest/v1/rpc/quitar_vendedor",{body:{p_id:id}});if(editando===id)editando=null;await leeVendedores();pintar();aviso("Vendedor dado de baja")}catch(e){aviso(e.message,1)}};
-document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:default;opacity:1}.clavev{z-index:9000}.clavev.tapa{background:rgba(14,20,70,.75)}.clavev form,.clavev .quien{width:min(320px,92vw);display:flex;flex-direction:column;gap:10px;max-height:90vh;overflow:auto}.clavev h2{margin:0}.clavev input{font:inherit;font-size:22px;letter-spacing:4px;padding:12px;border:1px solid var(--bd);border-radius:12px;background:var(--soft);color:var(--tx)}.clavev .err{color:#c0262b;font-weight:700;min-height:18px}.clavev .bts{display:flex;gap:8px;justify-content:flex-end}.clavev .quien button{font-size:17px;padding:14px}
+document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:default;opacity:1}.clavev{z-index:9000;background:rgba(16,22,74,.55);backdrop-filter:blur(6px)}
+.clavev form{position:relative;width:min(330px,92vw);max-height:94vh;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;border-radius:28px;padding:26px 24px 22px;box-shadow:0 30px 70px rgba(8,14,60,.4)}
+.clavev .cx{position:absolute;top:14px;right:14px;width:34px;height:34px;border:0;border-radius:99px;background:var(--soft);color:var(--tx);font-size:14px;cursor:pointer}
+.clavev .ava{display:grid;place-items:center;width:72px;height:72px;border-radius:99px;background:linear-gradient(145deg,#1c2a8a,#3d55f0);color:#fff;font-size:26px;font-weight:800;box-shadow:0 10px 24px rgba(47,68,214,.4)}
+.clavev h2{margin:12px 0 0;font-size:21px}.clavev p{margin:0;opacity:.6;font-size:13px}
+.clavev .puntos{position:relative;display:flex;gap:12px;margin:16px 0 2px;padding:4px 10px}.clavev .puntos input{position:absolute;inset:0;width:100%;opacity:0;caret-color:transparent}
+.clavev .puntos i{width:14px;height:14px;border-radius:99px;border:2px solid #9aa4d6;transition:transform .15s,background .15s}.clavev .puntos i.on{background:#2f44d6;border-color:#2f44d6;transform:scale(1.18)}.clavev .puntos i.extra{opacity:.35}
+.clavev .err{color:#c0262b;font-weight:700;font-size:13px;min-height:20px;text-align:center}
+.clavev [type=submit]{width:100%;margin-top:6px;padding:14px;border:0;border-radius:16px;background:#c5cbe8;color:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer;transition:background .15s,transform .08s}
+.clavev [type=submit].listo{background:#2f44d6}.clavev [type=submit]:active{transform:scale(.97)}.clavev small{opacity:.6;font-size:12px;text-align:center;margin-top:10px}
+
 .vform{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px;align-items:end}.vform label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px}.vform .bts{display:flex;gap:8px}</style>`);
 
 /* computadores autorizados: el administrador aprueba o quita desde Sucursales */

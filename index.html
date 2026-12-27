@@ -4324,9 +4324,10 @@ const l=await pide("/rest/v1/rpc/lista_vendedores",{body:{}});if(!l.length)retur
 const v=l.find(x=>sinTildes(x.nombre)===sinTildes(nombre));if(!v)throw new Error("Nombre o clave incorrectos");
 const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:clave}});if(!r.ok)throw new Error(r.motivo==="Clave incorrecta"?"Nombre o clave incorrectos":r.motivo);
 sessionStorage.setItem("fp-vend",v.id);await abrir()}
-function ingreso(){adelanta();const f=hoja(`<h1>Family Pet's</h1><p>${hayCaja()?"Entra con tu nombre y clave":"Entra para usar el panel"}</p><input name="c" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Nombre o correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>`,async f=>{
+function ingreso(){adelanta();const f=hoja(`<h1>Family Pet's</h1><p>${hayCaja()?"Entra con tu nombre y clave":"Entra para usar el panel"}</p><input name="c" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Nombre o correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>${hayCaja()?`<button type="button" class="sec">Olvidé mi clave</button>`:""}`,async f=>{
 const quien=f.c.value.trim();if(!quien.includes("@"))return entraNombre(quien,f.k.value);
-esCaja=false;ses=null;previo=null;guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:quien,password:f.k.value}}));await sigue()})}
+esCaja=false;ses=null;previo=null;guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:quien,password:f.k.value}}));await sigue()});const olv=velo.querySelector(".sec");if(olv)olv.onclick=async()=>{const err=f.querySelector(".err"),nombre=f.c.value.trim();if(!nombre||nombre.includes("@")){err.textContent="Escribe primero tu nombre";return f.c.focus()}
+try{sessionStorage.removeItem("fp-ses");esCaja=true;ses=lee(localStorage,"fp-caja-ses");const v=(await pide("/rest/v1/rpc/lista_vendedores",{body:{}})).find(x=>sinTildes(x.nombre)===sinTildes(nombre));if(!v)throw new Error("No hay un vendedor con ese nombre en este local");recupera(v,()=>{})}catch(x){err.textContent=x.message}}}
 const campoCod=`<input class="cod" name="n" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>`;
 async function verifica(id,n){const ch=await pide(`/auth/v1/factors/${id}/challenge`,{body:{}});guardaSes(await pide(`/auth/v1/factors/${id}/verify`,{body:{challenge_id:ch.id,code:n}}));await abrir()}
 const perfilDe=async()=>{const yo=ficha_().sub||(await pide("/auth/v1/user")).id;return (await pide(`/rest/v1/perfiles?select=nombre,admin,local_id&usuario=eq.${yo}`))[0]};
@@ -4373,15 +4374,24 @@ function ventana(html){const m=document.createElement("div");m.className="velo c
 function pideClave(v,alCancelar){const ini=v.nombre.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
 const m=ventana(`<form class="card" role="dialog" aria-label="Clave de ${esc(v.nombre)}"><button type="button" class="cx" aria-label="Cancelar">✕</button><div class="ava">${esc(ini)}</div><h2>${esc(v.nombre)}</h2><p>Escribe tu clave</p>
 <label class="puntos"><input type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Clave" required><i></i><i></i><i></i><i></i><i></i><i></i></label><div class="err" role="alert"></div>
-<button type="submit" class="ent_">Entrar</button><small>¿La olvidaste? Pídele al administrador que te ponga una nueva.</small></form>`);
+<button type="submit" class="ent_">Entrar</button><button type="button" class="olv">Olvidé mi clave</button></form>`);
 const f=m.firstChild,i=f.querySelector("input"),err=f.querySelector(".err"),b=f.querySelector("[type=submit]"),caja=f.querySelector(".puntos"),cierra=()=>{m.remove();if(alCancelar)alCancelar();else pintar()};
 const pinta=()=>{i.value=i.value.replace(/\D/g,"");caja.querySelectorAll("i").forEach((p,k)=>p.className=k<i.value.length?"on":k>3?"extra":"");b.classList.toggle("listo",i.value.length>=4)};
 i.oninput=()=>{err.textContent="";pinta()};pinta();
-f.querySelector(".cx").onclick=cierra;m.onclick=e=>{if(e.target===m)cierra()};m.onkeydown=e=>{if(e.key==="Escape")cierra()};
+f.querySelector(".cx").onclick=cierra;f.querySelector(".olv").onclick=()=>{m.remove();recupera(v,alCancelar)};m.onclick=e=>{if(e.target===m)cierra()};m.onkeydown=e=>{if(e.key==="Escape")cierra()};
 f.onsubmit=async e=>{e.preventDefault();if(b.disabled||i.value.length<4)return;b.disabled=true;err.textContent="";
 try{const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:i.value}});if(!r.ok)throw new Error(r.motivo);m.remove();ponVendedor(v);aviso("Atiende "+v.nombre)}
 catch(x){err.textContent=x.message;b.disabled=false;i.value="";pinta();anim(caja,[{transform:"translateX(0)"},{transform:"translateX(-12px)"},{transform:"translateX(10px)"},{transform:"translateX(-6px)"},{transform:"translateX(0)"}],340);i.focus()}};
 i.focus();entra(f,"scale(.9) translateY(14px)",220);return m}
+/* recuperar la clave: pide el código al correo y después se elige la nueva */
+function recupera(v,alCancelar){const m=ventana(`<form class="card" role="dialog" aria-label="Recuperar clave"><button type="button" class="cx" aria-label="Cancelar">✕</button><h2>${esc(v.nombre)}</h2><p class="txt">Te mandamos un código de 6 números al correo que tiene anotado el administrador.</p><div class="paso2" hidden><input class="campo cod" inputmode="numeric" maxlength="6" placeholder="Código" autocomplete="one-time-code" aria-label="Código"><input class="campo nue" type="password" inputmode="numeric" maxlength="6" placeholder="Clave nueva (4 a 6 números)" autocomplete="new-password" aria-label="Clave nueva"></div><div class="err" role="alert"></div><button type="submit" class="ent_ listo">Enviar código</button></form>`);
+const f=m.firstChild,err=f.querySelector(".err"),b=f.querySelector("[type=submit]"),p2=f.querySelector(".paso2"),txt=f.querySelector(".txt"),cierra=()=>{m.remove();if(alCancelar)alCancelar();else pintar()};
+f.querySelector(".cx").onclick=cierra;m.onkeydown=e=>{if(e.key==="Escape")cierra()};
+f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err.textContent="";
+try{if(p2.hidden){const r=await pide("/rest/v1/rpc/pedir_codigo",{body:{p_id:v.id}});if(!r.ok)throw new Error(r.motivo);txt.textContent=`Revisa ${r.correo} y escribe el código. Vale 15 minutos.`;p2.hidden=false;b.textContent="Cambiar clave";f.querySelector(".cod").focus()}
+else{const r=await pide("/rest/v1/rpc/cambiar_clave",{body:{p_id:v.id,p_codigo:f.querySelector(".cod").value.trim(),p_nueva:f.querySelector(".nue").value}});if(!r.ok)throw new Error(r.motivo);m.remove();aviso("Clave cambiada. Entra con la nueva");pideClave(v,alCancelar);return}
+b.disabled=false}catch(x){err.textContent=x.message;b.disabled=false}};
+entra(f,"scale(.9) translateY(14px)",220)}
 const pintarConVend=pintar;pintar=function(){pintarConVend();if(S.perfil===null)return;
 const q=$(".cab .quienb");if(q){q.disabled=true;q.removeAttribute("onclick");q.title="Este computador es de "+SUC[S.perfil];q.innerHTML=`👤 <b>${esc(SUC[S.perfil])}</b>`}
 const viejo=$(".cab select");if(!viejo)return;if(!vendedores.length){viejo.remove();return}
@@ -4400,7 +4410,7 @@ window.guardaVendedor=async ev=>{ev.preventDefault();const f=ev.target,b=f.query
 try{await pide("/rest/v1/rpc/guardar_vendedor",{body:{p_id:editando,p_local:+f.l.value,p_nombre:f.n.value,p_clave:f.k.value,p_correo:f.m.value}});editando=null;await leeVendedores();pintar();aviso("Vendedor guardado")}catch(e){aviso(e.message,1);b.disabled=false}};
 window.quitaVendedor=async id=>{const v=vendedores.find(x=>x.id===id);if(!confirm(`¿Dar de baja a ${v.nombre}?`))return;
 try{await pide("/rest/v1/rpc/quitar_vendedor",{body:{p_id:id}});if(editando===id)editando=null;await leeVendedores();pintar();aviso("Vendedor dado de baja")}catch(e){aviso(e.message,1)}};
-document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:default;opacity:1}.clavev{z-index:9000;background:rgba(16,22,74,.55);backdrop-filter:blur(6px)}
+document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:default;opacity:1}.clavev{z-index:100001;background:rgba(16,22,74,.55);backdrop-filter:blur(6px)}
 .clavev form{position:relative;width:min(330px,92vw);max-height:94vh;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:4px;border:0;border-radius:28px;padding:26px 24px 22px;box-shadow:0 30px 70px rgba(8,14,60,.4)}
 .clavev .cx{position:absolute;top:14px;right:14px;width:34px;height:34px;border:0;border-radius:99px;background:var(--soft);color:var(--tx);font-size:14px;cursor:pointer}
 .clavev .ava{display:grid;place-items:center;width:72px;height:72px;border-radius:99px;background:linear-gradient(145deg,#1c2a8a,#3d55f0);color:#fff;font-size:26px;font-weight:800;box-shadow:0 10px 24px rgba(47,68,214,.4)}
@@ -4409,7 +4419,8 @@ document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:def
 .clavev .puntos i{width:14px;height:14px;border-radius:99px;border:2px solid #9aa4d6;transition:transform .15s,background .15s}.clavev .puntos i.on{background:#2f44d6;border-color:#2f44d6;transform:scale(1.18)}.clavev .puntos i.extra{opacity:.35}
 .clavev .err{color:#c0262b;font-weight:700;font-size:13px;min-height:20px;text-align:center}
 .clavev [type=submit]{width:100%;margin-top:6px;padding:14px;border:0;border-radius:16px;background:#c5cbe8;color:#fff;font:inherit;font-weight:800;font-size:16px;cursor:pointer;transition:background .15s,transform .08s}
-.clavev [type=submit].listo{background:#2f44d6}.clavev [type=submit]:active{transform:scale(.97)}.clavev small{opacity:.6;font-size:12px;text-align:center;margin-top:10px}
+.clavev [type=submit].listo{background:#2f44d6}.clavev [type=submit]:active{transform:scale(.97)}.clavev .olv{background:none;border:0;color:#2f44d6;font:inherit;font-weight:700;font-size:13px;margin-top:10px;cursor:pointer}body.osc .clavev .olv{color:#9fb0ff}
+.clavev .txt{text-align:center;margin:4px 0 8px;font-size:14px;opacity:.75}.clavev .paso2{display:flex;flex-direction:column;gap:8px;width:100%}.clavev .paso2[hidden]{display:none}.clavev .campo{font:inherit;font-size:16px;letter-spacing:0;padding:13px 14px;border:1px solid var(--bd);border-radius:14px;background:var(--soft);color:var(--tx);width:100%;box-sizing:border-box;text-align:center}
 
 .vform{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:10px;align-items:end}.vform label{display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px}.vform .bts{display:flex;gap:8px}</style>`);
 

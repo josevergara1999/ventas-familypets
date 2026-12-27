@@ -4353,7 +4353,21 @@ if(S.fiado)S.fiado={n:"",rut:""};
 if(typeof masVendidos!=="undefined")masVendidos=()=>""; /* las ventas por producto aún son inventadas */
 S.prods.forEach(p=>p.vend=0);
 for(let i=S.prods.length-1;i>=0;i--)if(/ \(ejemplo\)$/.test(S.prods[i].nombre))S.prods.splice(i,1);
-for(const m of [BAR,MAS]){const i=m.findIndex(x=>x[0]==="fidelizacion");if(i>=0)m.splice(i,1)}
+/* Fidelización: los controles de la tarjeta, con este mismo ingreso de administrador. El cuadro vive fuera de la vista para no recargarse al repintar. */
+const TARJETA="https://admin.familypets.cl";
+let marco=null;
+VISTAS.fidelizacion=()=>`<div id="fzhueco"></div>`;
+function ubicaMarco(){const h=document.getElementById("fzhueco");
+if(h&&S.v==="fidelizacion"&&!(velo&&velo.isConnected)){
+if(!marco){marco=document.createElement("iframe");marco.title="Fidelización";marco.src=TARJETA+"/?panel=1";marco.style.cssText="position:fixed;border:0;z-index:5;background:#eef1f9;border-radius:16px";document.body.appendChild(marco)}
+const r=h.getBoundingClientRect(),abajo=[...document.querySelectorAll("nav")].map(n=>n.getBoundingClientRect()).filter(b=>b.height&&b.height<140&&b.top>innerHeight/2).reduce((m,b)=>Math.min(m,b.top),innerHeight);
+const alto=Math.max(260,abajo-Math.max(r.top,0)-8);h.style.height=alto+"px";
+Object.assign(marco.style,{display:"block",left:r.left+"px",top:r.top+"px",width:r.width+"px",height:alto+"px",visibility:document.querySelector(".velo,.mas")?"hidden":"visible"})}
+else if(marco)marco.style.display="none";
+requestAnimationFrame(ubicaMarco)}
+requestAnimationFrame(ubicaMarco);
+addEventListener("message",async e=>{if(!marco||e.origin!==TARJETA||e.source!==marco.contentWindow||e.data?.t!=="fp-listo"||!ses||S.perfil!==null)return;
+try{await pide("/auth/v1/user");marco.contentWindow.postMessage({t:"fp-panel",acceso:ses.access_token},TARJETA)}catch(x){aviso(x.message,1)}});
 document.head.insertAdjacentHTML("beforeend","<style>.pruebas{display:none!important}</style>");
 
 async function abrir(){

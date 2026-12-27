@@ -4341,10 +4341,30 @@ const [prods,costos,stock]=await Promise.all([todo("/rest/v1/productos?select=id
 const costo=new Map(costos.map(c=>[c.producto_id,+c.neto])),st=new Map();
 for(const s of stock){let a=st.get(s.producto_id);if(!a)st.set(s.producto_id,a=SUC.map(()=>0));a[s.local_id]=+s.cantidad}
 aplicaStock(prods.map(p=>[p.codigo,p.nombre,+p.precio,costo.get(p.id)||0,"",st.get(p.id)||SUC.map(()=>0),p.categoria,p.subcategoria,p.id]));
-if(!perf.admin)entraPerfil(perf.local_id);else{await leeEquipos();pintar();const n=equipos.filter(e=>!e.aprobado).length;if(n)aviso(`${n} computador${n>1?"es":""} por aprobar: míralo en Sucursales`)}
+if(!perf.admin){const l=await pide("/rest/v1/rpc/vendedores_local",{body:{}}),yoc=(await pide("/auth/v1/user")).email,antes=sessionStorage.getItem("fp-vend");
+vendedores=l;vendedor=l.find(v=>v.correo===antes)||l.find(v=>v.correo===yoc)||l[0]||null;entraPerfil(perf.local_id)}else{await leeEquipos();pintar();const n=equipos.filter(e=>!e.aprobado).length;if(n)aviso(`${n} computador${n>1?"es":""} por aprobar: míralo en Sucursales`)}
 velo.remove();velo=null;
-document.body.insertAdjacentHTML("beforeend",`<div class="conec"><i></i><span>${esc(perf.nombre)} · solo el conteo se guarda</span><button type="button">Salir</button></div>`);
+document.body.insertAdjacentHTML("beforeend",`<div class="conec"><i></i><span>${esc(vendedor?vendedor.nombre:perf.nombre)} · solo el conteo se guarda</span><button type="button">Salir</button></div>`);
 document.querySelector(".conec button").onclick=salir}
+
+/* vendedor de caja: el local queda fijo y se cambia de persona solo con su clave */
+let vendedores=[],vendedor=null;
+async function claveDe(v,clave){const r=await fetch(B.url+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:B.llave,"Content-Type":"application/json"},body:JSON.stringify({email:v.correo,password:clave})});
+if(!r.ok)throw new Error(r.status===429?"Muchos intentos, espera un momento":"Clave incorrecta");
+const t=await r.json();fetch(B.url+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:B.llave,Authorization:"Bearer "+t.access_token}}).catch(()=>{})} /* solo se comprueba la clave: la sesión de la caja no cambia */
+function ponVendedor(v){vendedor=v;sessionStorage.setItem("fp-vend",v.correo);const n=$(".conec span");if(n)n.textContent=v.nombre+" · solo el conteo se guarda";pintar()}
+function pideClave(v){const m=document.createElement("div");m.className="velo clavev";
+m.innerHTML=`<form class="card" role="dialog" aria-label="Clave de ${esc(v.nombre)}"><h2>${esc(v.nombre)}</h2><input type="password" autocomplete="off" placeholder="Clave" required><div class="err" role="alert"></div><div class="bts"><button type="button" class="g">Cancelar</button><button type="submit" class="b">Entrar</button></div></form>`;
+const f=m.firstChild,i=f.querySelector("input"),err=f.querySelector(".err"),b=f.querySelector("[type=submit]"),cierra=()=>{m.remove();pintar()};
+f.querySelector(".g").onclick=cierra;m.onclick=e=>{if(e.target===m)cierra()};m.onkeydown=e=>{if(e.key==="Escape")cierra()};
+f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err.textContent="";try{await claveDe(v,i.value);m.remove();ponVendedor(v);aviso("Ahora atiende "+v.nombre)}catch(x){err.textContent=x.message;b.disabled=false;i.value="";i.focus()}};
+document.body.appendChild(m);i.focus();entra(f,"scale(.92)",180)}
+const pintarConVend=pintar;pintar=function(){pintarConVend();if(!vendedores.length||S.perfil===null)return;
+const q=$(".cab .quienb");if(q){q.disabled=true;q.removeAttribute("onclick");q.title="Este computador es de "+SUC[S.perfil];q.innerHTML=`👤 <b>${esc(SUC[S.perfil])}</b>`}
+const viejo=$(".cab select");if(!viejo)return;const sel=document.createElement("select");sel.setAttribute("aria-label","Vendedor");sel.className="selv";
+sel.innerHTML=vendedores.map((v,i)=>`<option value="${i}" ${v===vendedor?"selected":""}>${esc(v.nombre)}</option>`).join("");
+sel.onchange=()=>{const v=vendedores[+sel.value];sel.value=vendedores.indexOf(vendedor);if(v!==vendedor)pideClave(v)};viejo.replaceWith(sel)};
+document.head.insertAdjacentHTML("beforeend",`<style>.quienb:disabled{cursor:default;opacity:1}.clavev{z-index:9000}.clavev form{width:min(320px,92vw);display:flex;flex-direction:column;gap:10px}.clavev h2{margin:0}.clavev input{font:inherit;font-size:18px;padding:12px;border:1px solid var(--bd);border-radius:12px;background:var(--soft);color:var(--tx)}.clavev .err{color:#c0262b;font-weight:700;min-height:18px}.clavev .bts{display:flex;gap:8px;justify-content:flex-end}</style>`);
 
 /* computadores autorizados: el administrador aprueba o quita desde Sucursales */
 let equipos=[];

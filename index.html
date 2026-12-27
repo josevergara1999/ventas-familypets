@@ -4273,9 +4273,9 @@ document.head.insertAdjacentHTML('beforeend',`<style>.fila.neg{background:rgba(2
 
 /* ===== panel conectado a Supabase: ingreso con correo, clave y código de Google Authenticator ===== */
 if(window.BASE){
-const B=window.BASE;let ses=null;try{ses=JSON.parse(localStorage.getItem("fp-ses")||sessionStorage.getItem("fp-ses"))}catch(e){}
-const esCaja=()=>localStorage.getItem("fp-caja")==="1";
-const guardaSes=s=>{ses=s;sessionStorage.removeItem("fp-ses");localStorage.removeItem("fp-ses");if(s)(esCaja()?localStorage:sessionStorage).setItem("fp-ses",JSON.stringify(s));else{localStorage.removeItem("fp-caja");sessionStorage.removeItem("fp-vend")}};
+const B=window.BASE;const lee=(d,k)=>{try{return JSON.parse(d.getItem(k))}catch(e){return null}};
+let ses=lee(sessionStorage,"fp-ses"),esCaja=false;if(!ses){ses=lee(localStorage,"fp-caja-ses");esCaja=!!ses}
+const guardaSes=s=>{ses=s;const d=esCaja?localStorage:sessionStorage,k=esCaja?"fp-caja-ses":"fp-ses";s?d.setItem(k,JSON.stringify(s)):d.removeItem(k)};
 const llaveEq=()=>{let k=localStorage.getItem("fp-equipo");if(!k){k=[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,"0")).join("");localStorage.setItem("fp-equipo",k)}return k};
 async function pide(ruta,o={},otra){
 const r=await fetch(B.url+ruta,{method:o.m||(o.body?"POST":"GET"),headers:{apikey:B.llave,"Content-Type":"application/json",...(ses?{Authorization:"Bearer "+ses.access_token}:{}),...(ruta.startsWith("/rest/")?{"x-equipo":llaveEq()}:{}),...o.h},body:o.body?JSON.stringify(o.body):undefined});
@@ -4306,21 +4306,34 @@ velo.innerHTML=`<form>${html}<div class="err" role="alert"></div></form>`;const 
 f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector("button[type=submit]");if(!b||b.disabled)return;const t=b.textContent;b.disabled=true;b.textContent="Un momento…";err.textContent="";
 try{await alEnviar(f)}catch(x){err.textContent=/invalid login/i.test(x.message)?"Correo o clave incorrectos":/totp|code/i.test(x.message)?"Ese código no es. Espera el siguiente e inténtalo":x.message;b.disabled=false;b.textContent=t;const c=f.querySelector(".cod");if(c){c.value="";c.focus()}}};
 f.querySelector("input")?.focus();return f}
-const salir=()=>{if(esCaja()&&document.querySelector(".conec")&&!confirm("¿Cerrar la caja en este computador? Para volver habrá que escribir el correo y la clave de la caja."))return;pide("/auth/v1/logout",{body:{}}).catch(()=>{});guardaSes(null);location.reload()};
-function ingreso(){const f=hoja(`<h1>Family Pet's</h1><p>Entra para usar el panel</p><input name="c" type="email" autocomplete="username" placeholder="Correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>`,async f=>{
-localStorage.removeItem("fp-caja");guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:f.c.value.trim(),password:f.k.value}}));await sigue()})}
+/* cerrar la cuenta de verdad; en una caja, «Salir» solo bloquea y la cuenta de la caja sigue en el computador */
+const cerrarCuenta=async()=>{await pide("/auth/v1/logout?scope=local",{body:{}}).catch(()=>{});guardaSes(null);sessionStorage.removeItem("fp-vend");location.reload()};
+const salir=()=>{if(esCaja&&document.querySelector(".conec")){sessionStorage.removeItem("fp-vend");location.reload()}else cerrarCuenta()};
+const sinTildes=t=>llano(t).trim();
+const hayCaja=()=>!!localStorage.getItem("fp-caja-ses");
+/* una sola pantalla: el vendedor escribe su nombre y clave, el administrador su correo y clave */
+async function entraNombre(nombre,clave){
+if(!hayCaja())throw new Error("Este computador todavía no es una caja. Un administrador debe entrar aquí una vez con la cuenta de la caja");
+sessionStorage.removeItem("fp-ses");esCaja=true;ses=lee(localStorage,"fp-caja-ses");
+const l=await pide("/rest/v1/rpc/lista_vendedores",{body:{}});if(!l.length)return abrir();
+const v=l.find(x=>sinTildes(x.nombre)===sinTildes(nombre));if(!v)throw new Error("Nombre o clave incorrectos");
+const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:clave}});if(!r.ok)throw new Error(r.motivo==="Clave incorrecta"?"Nombre o clave incorrectos":r.motivo);
+sessionStorage.setItem("fp-vend",v.id);await abrir()}
+function ingreso(){const f=hoja(`<h1>Family Pet's</h1><p>${hayCaja()?"Entra con tu nombre y clave":"Entra para usar el panel"}</p><input name="c" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Nombre o correo" required><input name="k" type="password" autocomplete="current-password" placeholder="Clave" required><button type="submit">Entrar</button>`,async f=>{
+const quien=f.c.value.trim();if(!quien.includes("@"))return entraNombre(quien,f.k.value);
+esCaja=false;ses=null;guardaSes(await pide("/auth/v1/token?grant_type=password",{body:{email:quien,password:f.k.value}}));await sigue()})}
 const campoCod=`<input class="cod" name="n" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required>`;
 async function verifica(id,n){const ch=await pide(`/auth/v1/factors/${id}/challenge`,{body:{}});guardaSes(await pide(`/auth/v1/factors/${id}/verify`,{body:{challenge_id:ch.id,code:n}}));await abrir()}
 const perfilDe=async()=>{const yo=(await pide("/auth/v1/user")).id;return (await pide(`/rest/v1/perfiles?select=nombre,admin,local_id&usuario=eq.${yo}`))[0]};
 /* solo el administrador pasa por Google Authenticator; la caja se protege por el computador aprobado */
-async function sigue(){const p=await perfilDe();if(p&&!p.admin){localStorage.setItem("fp-caja","1");guardaSes(ses);return abrir()}return segundo()}
+async function sigue(){const p=await perfilDe();if(p&&!p.admin){const s=ses;if(!esCaja){sessionStorage.removeItem("fp-ses");esCaja=true}guardaSes(s);return abrir()}return segundo()}
 async function segundo(){const u=await pide("/auth/v1/user"),fs=u.factors||[],ok=fs.find(x=>x.factor_type==="totp"&&x.status==="verified");
 let f;
 if(ok){if(aal()==="aal2")return abrir();f=hoja(`<h1>Segundo paso</h1><p>Escribe el código de 6 números de Google Authenticator</p>${campoCod}<button type="submit">Verificar</button><button type="button" class="sec">Salir</button>`,f=>verifica(ok.id,f.n.value))}
 else{for(const x of fs)await pide(`/auth/v1/factors/${x.id}`,{m:"DELETE"});
 const n=await pide("/auth/v1/factors",{body:{factor_type:"totp",friendly_name:"Panel",issuer:"Family Pet's"}}),q=n.totp.qr_code;
 f=hoja(`<h1>Activa el segundo paso</h1><p>Abre Google Authenticator en tu teléfono, toca + y escanea este código</p><img alt="Código QR" src="${q.startsWith("data:")?q.replace(/"/g,"%22").replace(/#/g,"%23"):"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(q)}"><code>${esc(n.totp.secret)}</code><p>Después escribe el número que te muestra</p>${campoCod}<button type="submit">Activar</button><button type="button" class="sec">Salir</button>`,f=>verifica(n.id,f.n.value))}
-f.querySelector(".sec").onclick=salir}
+f.querySelector(".sec").onclick=cerrarCuenta}
 
 /* la versión conectada parte sin nada inventado: ni pedidos, guías, clientes, ventas, productos de ejemplo ni menú de pruebas */
 for(const k of ["docs","ventas","pedidos","transito","clientes","users","recepciones","cierres"])if(Array.isArray(S[k]))S[k].length=0;
@@ -4335,21 +4348,21 @@ document.head.insertAdjacentHTML("beforeend","<style>.pruebas{display:none!impor
 
 async function todo(ruta){const l=[];for(let d=0;;d+=1000){const p=await pide(ruta+`&limit=1000&offset=${d}`);l.push(...p);if(p.length<1000)return l}}
 async function abrir(){
-hoja(`<h1>Family Pet's</h1><p>Cargando productos…</p><button type="button" class="sec">Salir</button>`,()=>{}).querySelector(".sec").onclick=salir;
+hoja(`<h1>Family Pet's</h1><p>Cargando productos…</p><button type="button" class="sec">Salir</button>`,()=>{}).querySelector(".sec").onclick=cerrarCuenta;
 const perf=await perfilDe();
-if(!perf){hoja(`<h1>Sin permiso</h1><p>Tu cuenta entró bien, pero todavía no tiene un local asignado.</p><button type="submit">Salir</button>`,salir);return}
+if(!perf){hoja(`<h1>Sin permiso</h1><p>Tu cuenta entró bien, pero todavía no tiene un local asignado.</p><button type="submit">Salir</button>`,cerrarCuenta);return}
 if(!perf.admin){const e=await pide("/rest/v1/rpc/pedir_equipo",{body:{p_nombre:(navigator.userAgentData?.platform||navigator.platform||"")+(/Mobi/.test(navigator.userAgent)?" · teléfono":" · computador")}});
-if(!e.aprobado){const h=hoja(`<h1>Computador no autorizado</h1><p>Tu cuenta solo funciona en los computadores aprobados de tu sucursal. Pide al administrador que apruebe este código:</p><input class="cod" value="${esc(e.codigo)}" readonly><button type="submit">Ya lo aprobaron</button><button type="button" class="sec">Salir</button>`,abrir);h.querySelector(".sec").onclick=salir;return}}
+if(!e.aprobado){const h=hoja(`<h1>Computador no autorizado</h1><p>Tu cuenta solo funciona en los computadores aprobados de tu sucursal. Pide al administrador que apruebe este código:</p><input class="cod" value="${esc(e.codigo)}" readonly><button type="submit">Ya lo aprobaron</button><button type="button" class="sec">Salir</button>`,abrir);h.querySelector(".sec").onclick=cerrarCuenta;return}}
 const [prods,costos,stock]=await Promise.all([todo("/rest/v1/productos?select=id,codigo,nombre,precio,categoria,subcategoria&order=id"),perf.admin?todo("/rest/v1/costos?select=producto_id,neto&order=producto_id"):[],todo("/rest/v1/stock?select=producto_id,local_id,cantidad&cantidad=neq.0&order=producto_id,local_id")]);
 const costo=new Map(costos.map(c=>[c.producto_id,+c.neto])),st=new Map();
 for(const s of stock){let a=st.get(s.producto_id);if(!a)st.set(s.producto_id,a=SUC.map(()=>0));a[s.local_id]=+s.cantidad}
 aplicaStock(prods.map(p=>[p.codigo,p.nombre,+p.precio,costo.get(p.id)||0,"",st.get(p.id)||SUC.map(()=>0),p.categoria,p.subcategoria,p.id]));
 await leeVendedores();
-if(!perf.admin){vendedor=vendedores.find(v=>String(v.id)===sessionStorage.getItem("fp-vend"))||null;entraPerfil(perf.local_id)}else{await leeEquipos();pintar();const n=equipos.filter(e=>!e.aprobado).length;if(n)aviso(`${n} computador${n>1?"es":""} por aprobar: míralo en Sucursales`)}
+if(!perf.admin){vendedor=vendedores.find(v=>String(v.id)===sessionStorage.getItem("fp-vend"))||null;if(!vendedor&&vendedores.length){sessionStorage.removeItem("fp-vend");return ingreso()}entraPerfil(perf.local_id)}else{await leeEquipos();pintar();const n=equipos.filter(e=>!e.aprobado).length;if(n)aviso(`${n} computador${n>1?"es":""} por aprobar: míralo en Sucursales`)}
 velo.remove();velo=null;
 document.body.insertAdjacentHTML("beforeend",`<div class="conec"><i></i><span>${esc(vendedor?vendedor.nombre:perf.nombre)} · solo el conteo se guarda</span><button type="button">Salir</button></div>`);
 document.querySelector(".conec button").onclick=salir;
-if(!perf.admin){if(vendedores.length&&!vendedor)quienAtiende();else if(!vendedores.length)aviso("Todavía no hay vendedores: el administrador los crea en Usuarios",1)}}
+if(!perf.admin&&!vendedores.length)aviso("Todavía no hay vendedores: el administrador los crea en Usuarios",1)}
 
 /* la caja es del local; quien atiende se elige con su nombre y su clave numérica */
 let vendedores=[],vendedor=null;
@@ -4363,9 +4376,6 @@ f.onsubmit=async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;err
 try{const r=await pide("/rest/v1/rpc/entrar_vendedor",{body:{p_id:v.id,p_clave:i.value}});if(!r.ok)throw new Error(r.motivo);m.remove();ponVendedor(v);aviso("Atiende "+v.nombre)}
 catch(x){err.textContent=x.message;b.disabled=false;i.value="";i.focus()}};
 i.focus();entra(f,"scale(.92)",180)}
-/* al abrir la caja hay que decir quién atiende */
-function quienAtiende(){const m=ventana(`<div class="card quien" role="dialog" aria-label="Quién atiende"><h2>¿Quién atiende?</h2>${vendedores.map((v,k)=>`<button class="g" data-k="${k}">${esc(v.nombre)}</button>`).join("")}</div>`);
-m.classList.add("tapa");m.querySelectorAll("button").forEach(b=>b.onclick=()=>{const v=vendedores[+b.dataset.k];m.remove();pideClave(v,quienAtiende)});entra(m.firstChild,"scale(.92)",180)}
 const pintarConVend=pintar;pintar=function(){pintarConVend();if(S.perfil===null)return;
 const q=$(".cab .quienb");if(q){q.disabled=true;q.removeAttribute("onclick");q.title="Este computador es de "+SUC[S.perfil];q.innerHTML=`👤 <b>${esc(SUC[S.perfil])}</b>`}
 const viejo=$(".cab select");if(!viejo)return;if(!vendedores.length){viejo.remove();return}
@@ -4404,7 +4414,7 @@ try{await pide("/rest/v1/rpc/guardar_conteo",{body:{p_local:local,p_items:items}
 catch(e){aviso("No se guardó: "+e.message,1)}finally{guardando=false}};
 
 ingreso();
-if(ses)sigue().catch(()=>{guardaSes(null);ingreso()});
+if(ses&&!(esCaja&&!sessionStorage.getItem("fp-vend")))sigue().catch(()=>{guardaSes(null);ingreso()});
 }
 cargar();
 </script>

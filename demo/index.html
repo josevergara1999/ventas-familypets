@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://agzdruiewktwyfmaerba.supabase.co; frame-src https://admin.familypets.cl; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' https://tiles.openfreemap.org data: blob:; connect-src 'self' https://tiles.openfreemap.org https://routing.openstreetmap.de https://agzdruiewktwyfmaerba.supabase.co; frame-src https://admin.familypets.cl; media-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <script>if(self!==top){document.documentElement.hidden=true;window.stop()}</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -4841,5 +4841,607 @@ document.head.insertAdjacentHTML("beforeend",`<style>.velo.recor{display:grid;pl
 .recor i{flex:none;width:28px;height:28px;border-radius:50%;background:#1c2a8a;color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700}.recor span{display:flex;flex-direction:column}.recor small{opacity:.7}.recor button.g{justify-content:center}
 .brecor{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:30;font:700 14px inherit;font-family:inherit;border:0;border-radius:99px;padding:10px 20px;background:#1c2a8a;color:#fff;cursor:pointer;box-shadow:0 8px 24px rgba(20,28,90,.3)}
 @media(max-width:700px){.brecor{bottom:84px}}</style>`);
-</script></body>
+</script><!--modulos--><script>
+/* ===== Despachos a domicilio (WhatsApp y web), ruta del día y vista del repartidor =====
+   Va ANTES de conectar.js. Usa del panel: S, ir, pintar, aviso, clp y el contenedor <main>.
+   Guarda en este equipo (localStorage): falta la tabla en la base para que el celular y el PC se vean. */
+(()=>{
+const LLAVE="despachos-v1-sf";
+/* zona y tarifas: todo se cambia en la pestaña "Zona y tarifas". Los centros son aproximados (centro de cada ciudad). */
+const ZONA_INICIAL={origen:{lat:-34.5855,lng:-70.9894},costoKm:250,pagoEntrega:1000,buscador:"manual",
+comunas:[{n:"San Fernando",tarifa:2000,lat:-34.5855,lng:-70.9894},{n:"Chimbarongo",tarifa:3500,lat:-34.712,lng:-71.044},
+{n:"Placilla",tarifa:3000,lat:-34.638,lng:-71.118},{n:"Nancagua",tarifa:3500,lat:-34.665,lng:-71.19},{n:"Santa Cruz",tarifa:5000,lat:-34.639,lng:-71.366}]};
+const ESTADOS={pendiente:"Pendiente",ruta:"En ruta",entregado:"Entregado",fallido:"Fallido"};
+const MOTIVOS=["No había nadie","Dirección equivocada","No contesta el teléfono","No tenía cómo pagar","Rechazó el pedido","Otro"];
+const MEDIOS=["Efectivo","Tarjeta","Transferencia"];
+const ESTILO_MAPA="https://tiles.openfreemap.org/styles/positron";
+/* Buscadores de direcciones, intercambiables. "manual" no envía nada fuera: el pin se pone a mano.
+   "osm" envía calle y comuna (nunca nombre ni teléfono) solo cuando alguien aprieta el botón. */
+const BUSCADORES={
+manual:{nombre:"Sin buscador: pongo el pin a mano",buscar:null},
+osm:{nombre:"OpenStreetMap (envía calle y comuna)",buscar:async(dir,comuna)=>{
+const u="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=cl&street="+encodeURIComponent(dir)+"&city="+encodeURIComponent(comuna);
+const r=await fetch(u);if(!r.ok)throw new Error("sin respuesta");const j=await r.json();return j[0]?{lat:+j[0].lat,lng:+j[0].lon}:null}}};
+
+const hoy=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const H=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const plano=s=>String(s??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const num=v=>+String(v??"").replace(/\D/g,"")||0;
+
+function leer(){try{return JSON.parse(localStorage.getItem(LLAVE))}catch{return null}}
+function ejemplos(){const b=(n,nombre,tel,dir,comuna,productos,total,pago,dl,dg,origen)=>{const c=ZONA_INICIAL.comunas.find(x=>x.n===comuna);
+return {n,origen,nombre:nombre+" (ejemplo)",tel,dir,comuna,ref:"",productos,total,envio:c.tarifa,pago,pagado:pago==="Pagado",fecha:hoy(),estado:"pendiente",lat:c.lat+dl,lng:c.lng+dg,pinOk:true}};
+return [b(1,"Carla Prueba","+56 9 0000 0001","Pasaje Inventado 101","San Fernando","1 saco comida perro adulto 15 kg",28990,"Efectivo",0.006,0.008,"WhatsApp"),
+b(2,"Luis Ficticio","+56 9 0000 0002","Calle Imaginaria 220","San Fernando","2 arena sanitaria 8 kg",15980,"Transferencia",-0.008,-0.004,"WhatsApp"),
+b(3,"Ana Demo","+56 9 0000 0003","Villa Supuesta 33","Chimbarongo","1 alimento gato 7,5 kg",24990,"Pagado",0.004,-0.005,"Web"),
+b(4,"Pedro Muestra","+56 9 0000 0004","Calle Ensayo 45","San Fernando","3 snacks dentales",8970,"Tarjeta",0.001,-0.012,"Web"),
+b(5,"Rosa Inventada","+56 9 0000 0005","Pasaje Modelo 12","Chimbarongo","1 saco cachorro 8 kg",19990,"Efectivo",-0.002,0.003,"WhatsApp"),
+b(6,"Juan Simulado","+56 9 0000 0006","Avenida Supuesta 800","San Fernando","1 pipeta antipulgas",9990,"Efectivo",-0.003,0.014,"WhatsApp"),
+b(7,"Marta Ejemplar","+56 9 0000 0007","Calle Figurada 7","Chimbarongo","2 alimento húmedo",4980,"Pagado",0.007,0.006,"Web")]}
+const guardado=leer();
+const D=window.DSP={activa:false,tab:"pedidos",fecha:hoy(),form:null,repartidor:false,abierto:0,texto:"",
+zona:guardado?.zona||structuredClone(ZONA_INICIAL),pedidos:guardado?.pedidos||(window.BASE?[]:ejemplos()),orden:guardado?.orden||{},borrados:guardado?.borrados||[]};
+function guardar(){try{localStorage.setItem(LLAVE,JSON.stringify({zona:D.zona,pedidos:D.pedidos,orden:D.orden,borrados:D.borrados}))}catch{aviso("No queda espacio para guardar en este equipo",1)}}
+
+/* ---------- leer un mensaje de WhatsApp: propone, la persona corrige ---------- */
+function separar(texto){
+const r={origen:"WhatsApp",nombre:"",tel:"",dir:"",comuna:"",ref:"",productos:"",total:0,pago:"Efectivo",pagado:false},prods=[];
+/* quita "[12:30, 27/12/2026] Fulano: " de los mensajes copiados */
+const lineas=String(texto).split(/\r?\n/).map(l=>l.replace(/^\s*\[[^\]]*\]\s*[^:]{1,40}:\s*/,"").trim()).filter(Boolean);
+const todo=plano(lineas.join("\n"));
+const tel=lineas.join(" ").match(/(?:\+?\s?56[\s-]?)?\b9[\s-]?\d{4}[\s-]?\d{4}\b/);
+if(tel){const d=tel[0].replace(/\D/g,"").slice(-9);r.tel=`+56 ${d[0]} ${d.slice(1,5)} ${d.slice(5)}`}
+const com=[...D.zona.comunas].sort((a,b)=>b.n.length-a.n.length);
+for(const l of lineas){const m=l.match(/^\s*(nombre|cliente|direcci[oó]n|direc|domicilio|comuna|ciudad|tel[eé]fono|fono|celular|pedido|productos?|pago|forma de pago|referencia|total)\s*[:=-]\s*(.*)$/i);
+if(m){const k=plano(m[1]),v=m[2].trim();
+if(/nombre|cliente/.test(k))r.nombre=v;else if(/direc|domicilio/.test(k))r.dir=v;else if(/comuna|ciudad/.test(k))r.comuna=com.find(c=>plano(v).includes(plano(c.n)))?.n||"";
+else if(/pedido|producto/.test(k)){if(v)prods.push(v)}else if(k==="referencia")r.ref=v;else if(k==="total")r.total=num(v);continue}
+const p=plano(l);
+const nom=l.match(/\b(?:soy|me llamo|a nombre de)\s+([A-ZÁÉÍÓÚÑ][\wáéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?)/i);
+if(nom&&!r.nombre)r.nombre=nom[1];
+const ped=l.match(/\b(?:quiero|necesito|me mandan?|m[aá]ndame|quisiera|te pido|para pedir)\s+((?:\d+|un|una|dos|tres|cuatro)\b.+?)(?=\s+(?:para|a la direcci[oó]n|en)\s+(?:calle|pasaje|psje|pje|avenida|av\b|villa|poblaci|camino|parcela|condominio)|[.;](?:\s|$)|$)/i);
+if(ped)prods.push(ped[1].trim());
+const esDir=/\b(calle|pasaje|psje|pje|avenida|av\.?|villa|poblacion|camino|parcela|condominio|block|depto|km)\b/.test(p)&&/\d/.test(p);
+if(esDir&&!r.dir){r.dir=l.replace(/^.*?\b(?=(?:calle|pasaje|psje|pje|avenida|av\.|av |villa|poblaci|camino|parcela|condominio))/i,"").replace(/(\d)\.\s+[A-ZÁÉÍÓÚÑ].*$/,"$1");continue}
+if(!ped&&(/^(\d+\s*(x\s+)?[a-z]|un |una |dos |tres |quiero |necesito |me manda)/.test(p)||/\b(saco|bolsa|kilo|kg|arena|alimento|comida|snack|pipeta|correa)\b/.test(p)))prods.push(l.replace(/^(hola[,! ]*)?(quiero|necesito|me manda[ns]?)\s+/i,""))}
+if(!r.comuna){const enDir=com.find(c=>plano(r.dir).includes(plano(c.n)));r.comuna=(enDir||com.find(c=>todo.includes(plano(c.n))))?.n||""}
+if(r.comuna&&r.dir){const i=plano(r.dir).lastIndexOf(plano(r.comuna));if(i>0)r.dir=r.dir.slice(0,i).replace(/[,\s-]+$/,"")}
+if(!r.nombre){const l=lineas.find(x=>/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,2}$/.test(x)&&!com.some(c=>c.n===x));if(l)r.nombre=l}
+if(/transfer/.test(todo))r.pago="Transferencia";else if(/tarjeta|debito|credito/.test(todo))r.pago="Tarjeta";
+if(/ya (esta )?pag|ya pague|pagado/.test(todo)){r.pago="Pagado";r.pagado=true}
+const monto=todo.match(/total\D{0,12}\$?\s?([\d.]{4,})/)||todo.match(/\$\s?([\d.]{4,})/);if(!r.total&&monto)r.total=num(monto[1]);
+r.productos=prods.join("\n");return r}
+
+/* ---------- reconocer en el chat de qué productos hablan y cuántos ---------- */
+const NUMS={un:1,una:1,uno:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10};
+const VACIAS=new Set("de del la el los las para por con sin y o a al en un una uno unos unas mi me le te se que si ya porfa favor gracias hola buenas buenos tarde tardes dia dias noche quiero quisiera necesito manda mandan mandame pido pedir tienen tiene hay saco sacos bolsa bolsas paquete paquetes unidad unidades alimento comida kilo kilos kg grs gr sanitaria sanitario mas tambien otro otra porfavor ese esa eso este esta mismo misma precio cuanto vale sale".split(" "));
+const singular=w=>w.length>3&&w.endsWith("s")?w.slice(0,-1):w;
+const palabras=t=>plano(t).split(/[^a-z0-9]+/).filter(Boolean);
+const gramos=t=>{const m=plano(t).match(/(\d+(?:[.,]\d+)?)\s*(kilos?|kgs?|k|grs?|g)\b/);if(!m)return 0;const n=parseFloat(m[1].replace(",","."));return Math.round(m[2][0]==="k"?n*1000:n)};
+let INDICE=null,INDICE_N=0;
+function indice(){if(INDICE&&INDICE_N===S.prods.length)return INDICE;INDICE_N=S.prods.length;
+const todas=new Set(),marcas=new Set(),vistos=new Set(),l=[];
+S.prods.forEach((p,i)=>{const nom=plano(p.nombre),clave=nom.replace(/\.+$/,"").replace(/\s+/g," ").trim()+"|"+p.precio;if(vistos.has(clave))return;vistos.add(clave);
+const propias=palabras(nom.replace(/\d+(?:[.,]\d+)?\s*(kilos?|kgs?|k|grs?|g|ml|cc|un|uds?|cm)\b\.?/g," ")).filter(w=>!/^\d+$/.test(w)&&w.length>1).map(singular);
+const t=new Set([...propias,...palabras(p.cat+" "+p.sc).map(singular)]);t.forEach(w=>todas.add(w));/* «PERRO OFERTA» o «CORREA PASEO» no convierten «perro» o «correa» en una marca */
+if(propias[0]&&propias[0].length>3&&!TIPOS.test(propias[0])&&!/^(perro|gato|cachorro|adulto|senior|mascota|pack|oferta|corte|clinica|arenero)$/.test(propias[0]))marcas.add(propias[0]);
+l.push({i,p,t,propias,g:gramos(p.nombre),especie:/\bgat/.test(nom)||p.cat==="Gatos"?"gato":/\bperr|\bcachorr|\bcan\b/.test(nom)||p.cat==="Perros"?"perro":""})});
+return INDICE={l,todas,marcas}}
+const TIPOS=/\b(alimento|comida|arena|pipeta|correa|collar|snack|galleta|shampoo|juguete|cama|sobre|antiparasitario|arnes|plato|transportadora|hueso)s?\b/;
+const DIR_RE=/\b(calle|pasaje|psje|pje|avenida|av\.?|villa|poblacion|camino|parcela|condominio|block|depto|km)\b/;
+/* ---------- chats copiados o exportados: quién, cuándo y qué ---------- */
+const MARCAS_RARAS=/[\u200e\u200f\u202a-\u202e\ufeff]/g;
+const CABEZA=/^\s*(?:\[([^\]]+)\]|(\d{1,2}\/\d{1,2}\/\d{2,4},?\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]\.?\s?m\.?)?)\s+-)\s*(.*)$/i;
+function cuando(f){const h=f.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([ap])?/i),d=f.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);if(!h)return 0;
+let hh=+h[1];if(h[3])hh=hh%12+(h[3].toLowerCase()==="p"?12:0);
+return d?new Date(d[3].length===2?2000+ +d[3]:+d[3],d[2]-1,+d[1],hh,+h[2]).getTime():0}
+/* WhatsApp Web: [14:01, 28/12/2026] Ana: …   iPhone: [28/12/26, 14:01:05] Ana: …   Android: 28/12/26, 14:01 - Ana: … */
+function lineasChat(texto){const out=[];let de="",ts=0,fecha="";
+for(const cruda of String(texto).replace(MARCAS_RARAS,"").replace(/[\u00a0\u202f]/g," ").split(/\r?\n/)){
+let t=cruda.trim();const m=cruda.match(CABEZA);
+if(m){fecha=m[1]||m[2];ts=cuando(fecha);const q=m[3].match(/^([^:]{1,40}):\s*(.*)$/);if(!q){de="";continue}de=q[1].trim();t=q[2].trim()}
+if(!t||/multimedia omitido|<adjunto|imagen omitida|audio omitido|sticker omitido|se elimin[oó] este mensaje|cifrados de extremo/i.test(t))continue;
+out.push({de,t,ts,fecha})}return out}
+/* se cuenta desde el último mensaje del chat, no desde ahora: así sirve un chat de ayer */
+function recorta(texto,modo){const l=lineasChat(texto),fin=Math.max(0,...l.map(x=>x.ts));if(!fin||modo==="todo")return l;
+const dia=new Date(fin).toDateString();return l.filter(x=>modo==="hora"?x.ts>=fin-36e5:new Date(x.ts).toDateString()===dia)}
+const aTexto=l=>l.map(x=>x.de?`[${x.fecha}] ${x.de}: ${x.t}`:x.t).join("\n");
+/* el iPhone entrega un .zip con _chat.txt adentro */
+async function leeArchivoChat(f){const b=new Uint8Array(await f.arrayBuffer());
+if(!(b[0]===80&&b[1]===75))return new TextDecoder().decode(b);
+const v=new DataView(b.buffer);let e=b.length-22;while(e>=0&&v.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error("zip");
+let p=v.getUint32(e+16,true);for(let n=v.getUint16(e+10,true);n>0;n--){const metodo=v.getUint16(p+10,true),tam=v.getUint32(p+20,true),ln=v.getUint16(p+28,true),local=v.getUint32(p+42,true),nombre=new TextDecoder().decode(b.subarray(p+46,p+46+ln));
+if(/\.txt$/i.test(nombre)){const ini=local+30+v.getUint16(local+26,true)+v.getUint16(local+28,true),datos=b.subarray(ini,ini+tam);
+if(tam>8e6)throw new Error("grande");if(!metodo)return new TextDecoder().decode(datos);
+return new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text()}
+p+=46+ln+v.getUint16(p+30,true)+v.getUint16(p+32,true)}
+throw new Error("sin txt")}
+const RANGOS=[["hora","Última hora"],["hoy","Último día"],["todo","Todo"]];
+function ponChat(){const t=document.querySelector('.dpop textarea');if(!t||!D.archivo)return;const l=recorta(D.archivo,D.rango||"todo");t.value=aTexto(l.slice(-400));
+document.getElementById("dcuantos").textContent=`${l.length} mensaje${l.length===1?"":"s"}`}
+
+/* quién escribe cada línea de un chat copiado; los mensajes de la tienda no son datos del cliente */
+function leeChat(texto){const l=lineasChat(texto);
+const quienes=[...new Set(l.map(x=>x.de).filter(Boolean))];
+const tienda=new Set(quienes.filter(q=>/family|pet|tienda|local|ventas|vendedor/i.test(q)));
+if(!tienda.size&&quienes.length>1)for(const q of quienes)if(l.some(x=>x.de===q&&/si tenemos|tenemos|me das|me indica|a \$|cuesta|sale a/.test(plano(x.t))))tienda.add(q);
+return {todo:l,cliente:l.filter(x=>!tienda.has(x.de)),quien:quienes.find(q=>!tienda.has(q))||""}}
+function frases(lineas){const out=[];for(const {t} of lineas){
+let s=t;const et=s.match(/^\s*([a-záéíóúñ ]{3,15})\s*:\s*(.*)$/i);
+if(et){if(/^(pedido|producto)/.test(plano(et[1])))s=et[2];else continue}
+s=s.replace(/\b(soy|me llamo|a nombre de)\s+[\wáéíóúñÁÉÍÓÚÑ]+(\s+[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)?/gi," ").replace(/\$\s?[\d.]+/g," ").replace(/(?:\+?\s?56[\s-]?)?\b9[\s-]?\d{4}[\s-]?\d{4}\b/g," ");
+for(let f of s.split(/[;!?\n]|\.(?=\s|$)|,(?!\d)|\s\+\s|\s+y\s+(?=(?:\d+|un|una|dos|tres|cuatro|cinco)\b)/i)){
+const d=plano(f).search(DIR_RE);if(d>=0&&/\d/.test(f.slice(d)))f=f.slice(0,d).replace(/\s+(para|en|a la|a)\s*$/i,"");
+if(f.trim())out.push(f.trim())}}return out}
+function cantidad(f){const s=plano(f).replace(/(\d+(?:[.,]\d+)?)\s*(kilos?|kgs?|k|grs?|g)\b/g," ");
+let m=s.match(/\bx\s?(\d{1,2})\b/)||s.match(/\b(\d{1,2})\s?x\b/)||s.match(/\b(\d{1,2})\b/);if(m)return +m[1];
+m=s.match(/\b(un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\b/);return m?NUMS[m[1]]:0}
+function detectar(lineas,chat){const I=indice(),grupos=[];let ultimo=null;
+for(const f of frases(lineas)){const pf=plano(f),n=cantidad(f),g=gramos(f);
+const w=[...new Set(palabras(f).filter(x=>!VACIAS.has(x)&&!NUMS[x]&&!/^\d/.test(x)).map(singular))].filter(x=>I.todas.has(x));
+const esPedido=w.length&&(TIPOS.test(pf)||w.some(x=>I.marcas.has(x))&&(n||g||/quiero|necesito|tienen|manda|quisiera|pido|pedido/.test(pf)));
+if(!esPedido){if(ultimo&&n&&/quiero|dame|manda|porfa|llevo|serian?|son\b/.test(pf)&&!DIR_RE.test(pf))ultimo.n=n;continue}
+const clave=w.slice().sort().join(" ")+"|"+g,igual=grupos.find(x=>x.clave===clave);
+if(igual){if(n)igual.n=n;ultimo=igual;continue}
+ultimo={clave,w,g,n:n||1,frase:f.replace(/^(hola[ ,]*)?(buenas( tardes| d[ií]as)?[ ,]*)?(ya )?(quiero|necesito|quisiera|me mandan?|m[aá]ndame|tienen)\s+/i,"").replace(/\s+(porfa|por favor)\s*$/i,""),especie:/\bgat/.test(pf)?"gato":/\bperr|\bcachorr/.test(pf)?"perro":""};grupos.push(ultimo)}
+return grupos.map(x=>{
+/* si el cliente no dijo los kilos, sirven los que se hayan nombrado en la conversación */
+let g=x.g;if(!g){const k=chat.map(y=>gramos(y.t)).filter(Boolean);if(k.length&&new Set(k).size===1)g=k[0]}
+let c=I.l.filter(e=>!x.especie||!e.especie||e.especie===x.especie).map(e=>({e,m:x.w.filter(w=>e.t.has(w)).length,marca:x.w.some(w=>I.marcas.has(w)&&e.propias[0]===w)})).filter(y=>y.m);
+if(x.w.some(w=>I.marcas.has(w)&&c.some(y=>y.e.propias[0]===w)))c=c.filter(y=>y.marca);
+let sinTalla=false;if(g){const t=c.filter(y=>y.e.g===g);if(t.length)c=t;else sinTalla=true}
+/* si nombró qué es (pipeta, arena, correa…) solo valen productos de eso */
+for(const w of x.w.filter(w=>TIPOS.test(w)&&!/^(alimento|comida|sobre)$/.test(w))){const t=c.filter(y=>y.e.t.has(w));if(t.length)c=t}
+const max=Math.max(0,...c.map(y=>y.m));c=c.filter(y=>y.m===max);
+const completo=max===x.w.length&&!sinTalla,justos=c.filter(y=>y.e.propias.every(w=>x.w.includes(w)||/^(alimento|de|para)$/.test(w)));
+const seguro=completo&&(c.length===1?c[0].marca||max>1:justos.length===1&&justos[0].marca);
+const elegido=seguro?(c.length===1?c[0]:justos[0]):null;
+c.sort((a,b)=>(b.e.p.st.reduce((s,v)=>s+Math.max(0,v),0)>0)-(a.e.p.st.reduce((s,v)=>s+Math.max(0,v),0)>0)||a.e.propias.length-b.e.propias.length||a.e.p.nombre.localeCompare(b.e.p.nombre));
+return {frase:x.frase,n:x.n,i:elegido?elegido.e.i:null,ops:elegido?[]:c.slice(0,8).map(y=>y.e.i),sinTalla}})}
+const itemDe=(p,n)=>({cod:p.cod,nombre:p.nombre,precio:+p.precio||0,img:p.img||"",n});
+/* un silencio de más de 12 horas separa un pedido de otro (un «quiero…» de la noche y la dirección en la mañana siguen juntos) */
+function conversaciones(l){const out=[];let s=null,u=0;for(const x of l){if(!s||(x.ts&&u&&x.ts-u>12*36e5)){s=[];out.push(s)}s.push(x);if(x.ts)u=x.ts}return out}
+const diaCorto=ts=>ts?new Date(ts).toLocaleDateString("es-CL",{day:"2-digit",month:"2-digit"}):"";
+function ponPedido(r,d){r.items=[];r.dudas=[];for(const x of d){if(x.i===null){r.dudas.push({frase:x.frase,n:x.n,ops:x.ops,sinTalla:x.sinTalla});continue}
+const p=S.prods[x.i],ya=r.items.find(y=>y.cod===p.cod&&y.nombre===p.nombre);if(ya)ya.n=x.n;else r.items.push(itemDe(p,x.n))}
+r.nota=d.map(x=>x.frase).join("\n");r.totalAntes=0;
+if(r.items.length){r.productos=r.items.map(x=>`${x.n} x ${x.nombre}`).join("\n");r.total=r.items.reduce((a,x)=>a+x.precio*x.n,0)}else r.productos=r.nota}
+function leerPedido(texto){const c=leeChat(texto),ses=conversaciones(c.todo),cliente=s=>s.filter(x=>c.cliente.includes(x));
+const actual=ses.at(-1)||[],antes=ses.slice(0,-1).reverse().slice(0,8),dice=s=>cliente(s).map(x=>x.t).join("\n");
+const r=separar(dice(actual));
+/* el cliente de siempre no repite sus datos: se buscan en conversaciones anteriores y en sus pedidos guardados */
+for(const s of antes){const q=separar(dice(s));for(const k of ["nombre","tel","dir","comuna"])if(!r[k]&&q[k])r[k]=q[k]}
+if(!r.nombre&&c.quien&&!/\d/.test(c.quien))r.nombre=c.quien;
+if(!r.tel&&/\d{4}/.test(c.quien))r.tel=c.quien;
+const cifras=t=>String(t||"").replace(/\D/g,"").slice(-8),previo=[...D.pedidos].reverse().find(p=>(r.tel&&cifras(p.tel)===cifras(r.tel))||(r.nombre&&plano(p.nombre)===plano(r.nombre)));
+if(previo)for(const k of ["nombre","tel","dir","comuna"])if(!r[k]&&previo[k])r[k]=previo[k];
+if(r.dir)r.dir=r.dir.charAt(0).toUpperCase()+r.dir.slice(1);
+r.chatTs=Math.max(0,...actual.map(x=>x.ts));
+let d=detectar(cliente(actual),actual),pasado=null;
+for(const s of antes){const x=detectar(cliente(s),s);if(x.length){pasado={ts:Math.max(0,...s.map(y=>y.ts)),d:x};break}}
+if(!d.length&&/lo mismo|lo de siempre|igual que (siempre|la otra|la vez|la semana)/.test(plano(dice(actual)))){
+if(pasado){d=pasado.d;r.repite=diaCorto(pasado.ts)||"antes"}
+else if(previo?.items?.length){r.items=previo.items.map(x=>({...x}));r.dudas=[];r.repite=diaCorto(new Date(previo.fecha+"T12:00").getTime());r.nota="Lo mismo de siempre";r.totalAntes=0;r.productos=r.items.map(x=>`${x.n} x ${x.nombre}`).join("\n");r.total=r.items.reduce((a,x)=>a+x.precio*x.n,0);return r}}
+else if(pasado)r.anterior=pasado;
+if(d.length)ponPedido(r,d);return r}
+/* de qué conversación salió el pedido, y lo que NO se tomó */
+function vistaOrigenChat(f){if(f.n)return "";const av=[],hoyTs=new Date().toDateString();
+if(f.chatTs)av.push(new Date(f.chatTs).toDateString()===hoyTs?`<p class="sub">Pedido tomado de la conversación de <b>hoy</b>.</p>`:`<p class="dalerta">Ojo: esta conversación es del ${diaCorto(f.chatTs)}, no de hoy.</p>`);
+if(f.repite)av.push(`<p class="dalerta">Pidió «lo mismo»: copié el pedido del ${f.repite}. Confirma que sea ese.</p>`);
+if(f.anterior){if(!f.items?.length&&!f.dudas?.length)av.push(`<p class="dalerta">En la última conversación no nombra productos.</p>`);
+av.push(`<div class="dantes"><span><small>Pedido anterior${f.anterior.ts?" del "+diaCorto(f.anterior.ts):""} · no se sumó</small>${H(f.anterior.d.map(x=>x.frase).join(" · "))}</span><button type="button" class="g" data-a="usaAntes">Usar este</button></div>`)}
+return av.join("")}
+
+/* ---------- importar de la web: tabla copiada o CSV con encabezados ---------- */
+function filasCSV(t){const sep=t.split("\n")[0].includes("\t")?"\t":t.split("\n")[0].includes(";")?";":",",f=[];let fila=[],c="",q=false;
+for(let i=0;i<t.length;i++){const x=t[i];if(q){if(x==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=x}
+else if(x==='"'&&!c)q=true;else if(x===sep){fila.push(c);c=""}else if(x==="\n"){fila.push(c);f.push(fila);fila=[];c=""}else if(x!=="\r")c+=x}
+if(c||fila.length){fila.push(c);f.push(fila)}return f.filter(x=>x.some(v=>v.trim()))}
+const COLUMNAS={ext:/^(order|pedido|id|numero)/,nombre:/(shipping.*name|nombre|cliente|customer)/,tel:/(phone|tel|fono|celular)/,dir:/(address|direcci|calle)/,
+comuna:/(municipality|comuna|city|ciudad)/,productos:/(product|item|articulo)/,total:/^(order )?total|monto/,estado:/(status|estado)/};
+function importar(t){const f=filasCSV(t);if(f.length<2)return aviso("Pega la tabla con su fila de títulos",1);
+const t0=f[0].map(plano),col={};for(const k in COLUMNAS)col[k]=t0.findIndex(x=>COLUMNAS[k].test(x));
+if(col.nombre<0||col.dir<0)return aviso("No encontré las columnas de nombre y dirección",1);
+let n=0,rep=0;for(const fila of f.slice(1)){const v=k=>col[k]<0?"":(fila[col[k]]||"").trim(),ext=v("ext").replace(/^#/,"");
+if(!v("dir"))continue;if(ext&&D.pedidos.some(p=>p.ext===ext)){rep++;continue}
+const com=D.zona.comunas.find(c=>plano(v("comuna")).includes(plano(c.n))),pagado=/paid|pagad/.test(plano(v("estado")))&&!/unpaid|pendiente/.test(plano(v("estado")));
+agregar({origen:"Web",ext,nombre:v("nombre"),tel:v("tel"),dir:v("dir"),comuna:com?.n||"",ref:"",productos:v("productos"),total:num(v("total").replace(/[.,]00$/,"")),envio:com?.tarifa||0,pago:pagado?"Pagado":"Efectivo",pagado,fecha:D.fecha});n++}
+guardar();aviso(`${n} pedido${n===1?"":"s"} agregado${n===1?"":"s"}${rep?`, ${rep} ya estaba${rep===1?"":"n"}`:""}`);D.form=null;D.tab="pedidos";pintar()}
+
+/* ---------- pedidos que deja el webhook de Jumpseller (tabla pedidos_web). Mientras no exista, no pasa nada ---------- */
+let trayendo=false;
+async function pideWeb(){const B=window.BASE;let ses=null;
+try{ses=JSON.parse(sessionStorage.getItem("fp-ses")||localStorage.getItem("fp-caja-ses"))}catch{}
+if(!B||!ses?.access_token)return null;
+const desde=new Date(Date.now()-7*864e5).toISOString();
+const r=await fetch(B.url+"/rest/v1/pedidos_web?select=*&creado_en=gte."+desde+"&order=creado_en&limit=500",{headers:{apikey:B.llave,Authorization:"Bearer "+ses.access_token}});
+return r.ok?r.json():null}
+function mezclarWeb(filas){let nuevos=0,cambios=0;
+for(const w of filas){const ext=String(w.id),p=D.pedidos.find(x=>x.ext===ext);
+if(p){if(p.estado==="pendiente"){if(w.anulado){p.estado="fallido";p.motivo="Anulado en la web";cambios++}else if(w.pagado&&!p.pagado){p.pagado=true;p.pago="Pagado";cambios++}}continue}
+if(w.anulado||D.borrados.includes(ext))continue;
+const com=D.zona.comunas.find(c=>plano(w.comuna).includes(plano(c.n)))||D.zona.comunas.find(c=>plano(w.direccion).includes(plano(c.n)));
+agregar({origen:"Web",ext,nombre:w.nombre||"",tel:w.telefono||"",dir:w.direccion||"",comuna:com?.n||"",ref:w.referencia||"",productos:w.productos||"",total:+w.total_productos||0,envio:+w.envio||0,pago:w.pagado?"Pagado":w.medio_pago==="Transferencia"?"Transferencia":"Efectivo",pagado:!!w.pagado,fecha:hoy(),...(w.lat&&w.lng?{lat:+w.lat,lng:+w.lng,pinOk:false}:{})});nuevos++}
+return {nuevos,cambios}}
+let LLEGA_WEB=false;
+async function traerWeb(){if(trayendo)return;trayendo=true;
+try{const filas=await pideWeb();if(filas?.length)LLEGA_WEB=true;if(filas){const {nuevos,cambios}=mezclarWeb(filas);if(nuevos||cambios){guardar();if(nuevos)aviso(nuevos===1?"Llegó 1 pedido de la web":`Llegaron ${nuevos} pedidos de la web`);if(!D.form)dibuja()}}}catch{}finally{trayendo=false}}
+
+const comunaDe=n=>D.zona.comunas.find(c=>c.n===n);
+function agregar(p){const c=comunaDe(p.comuna)||D.zona.origen;p.n=Math.max(0,...D.pedidos.map(x=>x.n))+1;p.estado="pendiente";
+if(p.lat==null){p.lat=c.lat;p.lng=c.lng;p.pinOk=false}D.pedidos.push(p);return p}
+const delDia=()=>D.pedidos.filter(p=>p.fecha===D.fecha);
+const porCobrar=p=>p.pagado?0:p.total+p.envio;
+
+/* ---------- ruta: vecino más cercano y 2-opt, ida y vuelta al local. Por calles; si no hay conexión, en línea recta ---------- */
+const rad=g=>g*Math.PI/180;
+/* línea recta x 1,35 como aproximación de calles; para medir de verdad hay que cambiar esta función */
+const RUTAS="https://routing.openstreetmap.de/routed-car",TAB=new Map(),TRAZOS=new Map(),PEDIDAS=new Set(),FALLA=new Set();
+const kk=p=>(+p.lng).toFixed(6)+","+(+p.lat).toFixed(6),par=(a,b)=>TAB.get(kk(a)+"|"+kk(b));
+let turnoRutas=Promise.resolve();
+function pideRutas(u){const r=turnoRutas.then(async()=>{const x=await fetch(RUTAS+u,{signal:AbortSignal.timeout(12000)});const j=await x.json();if(j.code!=="Ok")throw new Error(j.code);return j});
+turnoRutas=r.catch(()=>{}).then(()=>new Promise(o=>setTimeout(o,1100)));return r}
+async function pideTabla(ps){if(ps.every(a=>ps.every(b=>kk(a)===kk(b)||par(a,b))))return;
+const j=await pideRutas(`/table/v1/driving/${ps.map(kk).join(";")}?annotations=duration,distance`);
+ps.forEach((a,i)=>ps.forEach((b,k)=>{if(j.durations[i][k]!=null)TAB.set(kk(a)+"|"+kk(b),{s:j.durations[i][k],m:j.distances[i][k]})}))}
+async function pideTrazo(ps){const k=ps.map(kk).join(";");if(TRAZOS.has(k))return;
+const j=await pideRutas(`/route/v1/driving/${k}?overview=full&geometries=geojson&continue_straight=false`);
+TRAZOS.set(k,j.routes[0].geometry.coordinates.map(([lng,lat])=>({lng,lat})))}
+const vuelta=r=>[D.zona.origen,...r]; /* solo ida */
+/* reintenta 3 veces; la línea recta solo aparece si el servicio de calles no responde */
+function traeCalles(r){const ps=vuelta(r),k=ps.map(kk).join(";");if(!r.length||TRAZOS.has(k)||PEDIDAS.has(k)||FALLA.has(k))return;PEDIDAS.add(k);
+(async()=>{for(let n=0;n<3&&!TRAZOS.has(k);n++)try{await pideTrazo(ps)}catch{await new Promise(o=>setTimeout(o,1500*(n+1)))}
+if(TRAZOS.has(k))try{await pideTabla(ps)}catch{}else{FALLA.add(k);aviso("No se pudo calcular por calles: se muestra en línea recta",1)}
+PEDIDAS.delete(k);if(D.activa)dibuja()})()}
+let distancia=(a,b)=>{const t=par(a,b);if(t)return t.m/1000;const x=Math.sin(rad(b.lat-a.lat)/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lng-a.lng)/2)**2;return 12742*Math.asin(Math.sqrt(x))*1.35};
+const largo=r=>{let t=0,a=D.zona.origen;for(const p of r){t+=distancia(a,p);a=p}return t};
+const costoTramo=(a,b)=>par(a,b)?.s??distancia(a,b)*100;
+const tiempo=r=>{let t=0,a=D.zona.origen;for(const p of r){t+=costoTramo(a,p);a=p}return t};
+function optimizar(l){const faltan=[...l];let r=[],a=D.zona.origen;
+while(faltan.length){let m=0;for(let i=1;i<faltan.length;i++)if(costoTramo(a,faltan[i])<costoTramo(a,faltan[m]))m=i;a=faltan.splice(m,1)[0];r.push(a)}
+let mejor=true,vueltas=0;const prueba=c=>{if(tiempo(c)<tiempo(r)-.5){r=c;mejor=true}};
+while(mejor&&vueltas++<50){mejor=false;for(let i=0;i<r.length;i++)for(let j=0;j<r.length;j++){if(i===j)continue;
+const m=[...r],[x]=m.splice(i,1);m.splice(j,0,x);prueba(m);
+if(j>i)prueba([...r.slice(0,i),...r.slice(i,j+1).reverse(),...r.slice(j+1)])}}
+return r}
+function ruta(){const ps=delDia().filter(p=>p.estado==="pendiente"||p.estado==="ruta"),o=D.orden[D.fecha]||[];
+return ps.sort((a,b)=>(o.indexOf(a.n)+1||999)-(o.indexOf(b.n)+1||999))}
+/* Google Maps acepta pocas paradas por enlace: se parte en tramos */
+function enlacesGoogle(r){const pt=p=>`${p.lat.toFixed(6)},${p.lng.toFixed(6)}`,out=[];let desde=D.zona.origen;
+for(let i=0;i<r.length;i+=4){const g=r.slice(i,i+4),hasta=g[g.length-1],medio=g.slice(0,-1);
+out.push(`https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${pt(desde)}&destination=${pt(hasta)}${medio.length?"&waypoints="+encodeURIComponent(medio.map(pt).join("|")):""}`);desde=hasta}
+return out}
+
+/* ---------- mapa (MapLibre desde lib/, mosaicos de OpenFreeMap) ---------- */
+let cargaMapa=null,mapa=null,VISTA=null; /* VISTA: acercamiento que se conserva al mover un pin */
+function cargarMapLibre(){return cargaMapa||(cargaMapa=new Promise((ok,mal)=>{
+const c=document.createElement("link");c.rel="stylesheet";c.href="lib/maplibre-gl.css";document.head.appendChild(c);
+const s=document.createElement("script");s.src="lib/maplibre-gl.js";s.onload=ok;s.onerror=()=>{cargaMapa=null;mal()};document.head.appendChild(s)}))}
+/* colores del panel sobre el estilo base */
+function tenir(m){const osc=document.body.classList.contains("osc");for(const l of m.getStyle().layers){const pon=(k,v)=>{try{m.setPaintProperty(l.id,k,v)}catch{}};
+if(l.type==="background")pon("background-color",osc?"#1e2324":"#f6f8fe");else if(l.type==="fill"){if(/water/.test(l.id))pon("fill-color",osc?"#1b2450":"#c3cefa");else if(/park|wood|land/.test(l.id))pon("fill-color",osc?"#22302a":"#e6efe8")}
+else if(l.type==="line"){if(/water/.test(l.id))pon("line-color",osc?"#1b2450":"#c3cefa");else if(/highway|road|bridge|tunnel/.test(l.id))pon("line-color",/casing/.test(l.id)?(osc?"#141718":"#d5dbf2"):(osc?"#3a4244":"#ffffff"))}
+else if(l.type==="symbol"){pon("text-color",osc?"#93a3a7":"#4a5675");pon("text-halo-color",osc?"#141718":"#ffffff")}}}
+/* pines: [{lat,lng,txt,clase,mover(lat,lng)}] */
+async function dibujarMapa(el,pines,{linea=null,alTocar=null,porCalles=false,vista=null}={}){
+try{await cargarMapLibre()}catch{el.innerHTML=`<p class="dsinmapa">El mapa no cargó. La lista y los enlaces a Google Maps funcionan igual.</p>`;return}
+if(!el.isConnected)return;if(mapa){mapa.remove();mapa=null}
+const centro=pines[0]||D.zona.origen;
+/* la atribución (OpenFreeMap, OpenMapTiles, OpenStreetMap) viene en el estilo y MapLibre la muestra sola: no ocultarla */
+const m=mapa=new maplibregl.Map({container:el,style:ESTILO_MAPA,center:[centro.lng,centro.lat],zoom:13,attributionControl:{compact:false,customAttribution:"Rutas: OSRM · FOSSGIS"}});
+if(vista)m.jumpTo(vista);
+let fijo=null;
+m.addControl(new maplibregl.NavigationControl({showCompass:false}));
+const b=new maplibregl.LngLatBounds(),marcas=[];
+for(const p of pines){const e=document.createElement("div");e.className="dpin "+(p.clase||"");e.textContent=p.txt;
+const k=new maplibregl.Marker({element:e,draggable:!!(p.mover||p.canje)}).setLngLat([p.lng,p.lat]).addTo(m);b.extend([p.lng,p.lat]);marcas.push({p,e});
+if(p.canje){const cerca=()=>{const a=m.project(k.getLngLat());let mejor=null,d=40;for(const o of marcas){if(o.p===p||!o.p.canje)continue;const q=m.project([o.p.lng,o.p.lat]),x=Math.hypot(a.x-q.x,a.y-q.y);if(x<d){d=x;mejor=o}}return mejor};
+k.on("drag",()=>{const c=cerca();marcas.forEach(o=>o.e.classList.toggle("destino",o===c))});
+k.on("dragend",()=>{const c=cerca();marcas.forEach(o=>o.e.classList.remove("destino"));k.setLngLat([p.lng,p.lat]);if(c)p.canje(c.p.i)})}
+if(p.mover){fijo=k;k.on("dragend",()=>{const x=k.getLngLat();p.mover(x.lat,x.lng)})}}
+if(pines.length>1&&!vista)m.fitBounds(b,{padding:50,maxZoom:15,duration:0});
+/* tocar el mapa mueve el pin sin redibujar, para no perder el acercamiento */
+if(alTocar)m.on("click",ev=>{fijo?.setLngLat(ev.lngLat);alTocar(ev.lngLat.lat,ev.lngLat.lng)});
+m.on("load",()=>{tenir(m);if(linea){m.addSource("ruta",{type:"geojson",data:{type:"Feature",properties:{},geometry:{type:"LineString",coordinates:linea.map(p=>[p.lng,p.lat])}}});
+m.addLayer({id:"ruta",type:"line",source:"ruta",layout:{"line-join":"round","line-cap":"round"},paint:porCalles?{"line-color":"#2f44d6","line-width":4,"line-opacity":.85}:{"line-color":"#2f44d6","line-width":3,"line-dasharray":[2,1.5]}});
+/* flechas con el sentido del recorrido */
+if(porCalles)m.addLayer({id:"sentido",type:"symbol",source:"ruta",layout:{"symbol-placement":"line","symbol-spacing":70,"text-field":"›","text-font":["Noto Sans Bold"],"text-size":22,"text-keep-upright":false,"text-allow-overlap":true},paint:{"text-color":"#ffffff","text-halo-color":"#1c2a8a","text-halo-width":1.5}})}})}
+
+/* ---------- arrastrar paradas en la lista (ratón y dedo) ---------- */
+document.addEventListener("pointerdown",ev=>{const asa=ev.target.closest?.(".dasa");if(!asa||ev.button>0)return;ev.preventDefault();
+const fila=asa.closest(".dmov"),caja=fila.parentNode,antes=[...caja.querySelectorAll(".dmov")].map(x=>x.dataset.n).join();fila.classList.add("llevando");
+const sigue=e=>{e.preventDefault();if(e.clientY<80)scrollBy(0,-12);else if(e.clientY>innerHeight-110)scrollBy(0,12);
+const otra=[...caja.querySelectorAll(".dmov")].find(x=>{if(x===fila)return false;const b=x.getBoundingClientRect();return e.clientY>=b.top&&e.clientY<=b.bottom});
+if(otra){const baja=fila.compareDocumentPosition(otra)&Node.DOCUMENT_POSITION_FOLLOWING;caja.insertBefore(fila,baja?otra.nextSibling:otra);
+caja.querySelectorAll(".dmov>i").forEach((i,k)=>i.textContent=k+1)}};
+const suelta=()=>{removeEventListener("pointermove",sigue);removeEventListener("pointerup",suelta);removeEventListener("pointercancel",suelta);fila.classList.remove("llevando");
+const ns=[...caja.querySelectorAll(".dmov")].map(x=>+x.dataset.n);if(ns.join()===antes)return;D.orden[D.fecha]=ns;
+if(mapa)VISTA={center:mapa.getCenter(),zoom:mapa.getZoom()};guardar();dibuja()};
+addEventListener("pointermove",sigue,{passive:false});addEventListener("pointerup",suelta);addEventListener("pointercancel",suelta)});
+
+/* ---------- pantallas ---------- */
+const svg=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICO_D={camion:svg('<path d="M3 7h10v9H3z M13 10h4l3 3v3h-7"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>'),
+tel:svg('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>'),
+pin:svg('<path d="M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>')};
+const chip=p=>`<em class="dest ${p.estado}">${ESTADOS[p.estado]}</em>`;
+const cobroTxt=p=>p.pagado?"Ya pagado":`Cobrar ${clp(porCobrar(p))} · ${H(p.pago)}`;
+
+function vistaPedidos(){const dia=delDia().sort((a,b)=>a.n-b.n),fil=D.filtro||"Todos",de=o=>o==="Todos"?dia:dia.filter(p=>(p.origen==="Web"?"Web":p.origen==="WhatsApp"?"WhatsApp":"Otro")===o),l=de(fil),pend=l.filter(p=>p.estado==="pendiente"||p.estado==="ruta"),cobrar=pend.reduce((a,p)=>a+porCobrar(p),0);
+const prods=p=>p.items?.length?p.items.map(x=>`<li><b>${x.n}</b>${H(x.nombre)}</li>`).join(""):String(p.productos||"Sin productos").split("\n").filter(Boolean).map(t=>{const m=t.match(/^\s*(\d+)\s*(?:x\s+)?(.*)$/i);return m?`<li><b>${m[1]}</b>${H(m[2])}</li>`:`<li>${H(t)}</li>`}).join("");
+return `<div class="dbarra"><p><b>${l.length}</b> pedido${l.length===1?"":"s"} · <b>${pend.length}</b> por entregar · <b>${clp(cobrar)}</b> por cobrar</p><button class="b dnuevo" data-a="pedir">${svg('<path d="M12 5v14M5 12h14"/>')}Nuevo pedido</button></div>
+<div class="dfiltro" role="group" aria-label="Filtrar por origen">${[["Todos","Todos"],["WhatsApp","WhatsApp"],["Web","Página web"],["Otro","Otro"]].map(([k,t])=>`<button type="button" class="${fil===k?"on":""}" aria-pressed="${fil===k}" data-a="filtro" data-n="${k}">${t}<i>${de(k).length}</i></button>`).join("")}</div>
+${fil==="Web"?`<p class="sub dweb">Los pedidos de la página web aparecen aquí solos, sin ingresarlos${LLEGA_WEB?"":" (falta activar la conexión con Jumpseller)"}.${LLEGA_WEB?"":` <button type="button" class="g" data-a="web">Importar tabla mientras tanto</button>`}</p>`:""}
+<div class="dpeds">${l.map(p=>`<button class="dped" data-a="editar" data-n="${p.n}"><div class="dpcab"><span><b>${H(p.nombre||"Sin nombre")}</b><small>${H(p.dir)} · ${H(p.comuna||"sin comuna")}</small></span>${chip(p)}</div>
+<ul>${prods(p)}</ul>
+<div class="dppie"><small><em class="dorigen">${p.origen==="Web"?"Página web":H(p.origen)}</em>${p.pinOk?"":" revisar el pin"}</small><span><small>${p.pagado?"Ya pagado":H(p.pago)}</small><strong>${clp(p.total+p.envio)}</strong></span></div></button>`).join("")||`<div class="vacio">No hay pedidos ${fil==="Todos"?"":"de este origen "}para este día.</div>`}</div>`}
+
+const OPCIONES=[["popwa","WhatsApp","Pega el chat y se llena solo",'<path d="M4 20l1.4-4.2A8 8 0 1 1 8.4 18.7z"/>'],["popotro","Otro","Teléfono o en el local: a mano",'<path d="M5 19l4-1L19 8l-3-3L6 15z"/>']];
+function popNuevo(){if(!D.pop)return "";
+return `<div class="dvelo"><div class="dpop" role="dialog" aria-modal="true" aria-label="Nuevo pedido"><div class="dhd"><h2>${D.pop==="wa"?"Pedido por WhatsApp":"Nuevo pedido"}</h2><button type="button" class="dx" data-a="popcierra" aria-label="Cerrar">×</button></div>
+${D.pop==="wa"?`<div class="dfiltro" role="group" aria-label="Qué parte del chat">${RANGOS.map(([k,t])=>`<button type="button" class="${(D.rango||"todo")===k?"on":""}" data-a="rango" data-n="${k}">${t}</button>`).join("")}</div>
+<label class="dlink">Subir chat exportado (.txt o .zip)<input type="file" accept=".txt,.zip,text/plain,application/zip" data-f="chat" hidden></label><small id="dcuantos"></small>
+<textarea data-f="texto" rows="9" placeholder="…o pega aquí los mensajes copiados"></textarea><div class="dacc"><button class="g" data-a="pedir">Volver</button><button class="b" data-a="separar">Leer el pedido</button></div>`
+:`<p class="sub">¿Por dónde llegó?</p><div class="dopc">${OPCIONES.map(([a,t,d,i])=>`<button type="button" data-a="${a}">${svg(i)}<span><b>${t}</b><small>${d}</small></span></button>`).join("")}</div>`}</div></div>`}
+
+function vistaDudas(f){return (f.dudas||[]).map((d,k)=>`<div class="dduda"><div class="dhd"><b>${d.ops.length?`¿Cuál es «${H(d.frase)}»?`:`No encontré «${H(d.frase)}»: búscalo abajo`}</b><button type="button" class="dx" data-a="dquita" data-n="${k}" aria-label="Descartar">×</button></div>
+${d.ops.length?`<small>Cantidad: ${d.n}${d.sinTalla?" · no hay de esos kilos, estas son las que existen":""}</small><div class="dchips">${d.ops.map(i=>{const p=S.prods[i];return `<button type="button" data-a="delige" data-n="${k}:${i}">${fotoP(p)}<span>${H(p.nombre)}<small>${clp(+p.precio||0)}</small></span></button>`}).join("")}</div>`:""}</div>`).join("")}
+
+function vistaForm(){const f=D.form,i=(k,t,extra="")=>`<label>${t}<input data-f="${k}" value="${H(f[k])}" ${extra}></label>`;
+if(f.paso==="web")return `<h3>Importar pedidos de la web</h3><p class="sub">Pega la tabla (con su fila de títulos) o elige el archivo CSV exportado. Revisa el resultado antes de salir a repartir.</p><input type="file" accept=".csv,.tsv,.txt" data-f="archivo"><textarea data-f="texto" rows="8"></textarea><div class="dacc"><button class="g" data-a="cerrar">Volver</button><button class="b" data-a="importar">Importar</button></div>`;
+const items=f.items||[];
+return `<h3>${f.n?"Pedido N° "+f.n:"Revisa el pedido"}</h3>
+<h4>Cliente</h4><div class="dform">${i("nombre","Nombre")}${i("tel","Teléfono",'inputmode="tel"')}${i("dir","Dirección (calle y número)")}
+<label>Comuna<select data-f="comuna"><option value="">Elegir</option>${D.zona.comunas.map(c=>`<option ${c.n===f.comuna?"selected":""}>${H(c.n)}</option>`).join("")}</select></label>
+${i("ref","Referencia (color de la casa, etc.)")}</div>
+<p class="sub">Arrastra el pin o toca el mapa para dejarlo en la puerta.</p>${D.zona.buscador!=="manual"?`<button class="g" data-a="buscar">Buscar la dirección en el mapa</button>`:""}<div class="dmapa" id="dmapaf"></div>
+<h4>Entrega y pago</h4><div class="dform">${i("fecha","Día de reparto",'type="date"')}
+<label>Pago<select data-f="pago">${[...MEDIOS,"Pagado"].map(m=>`<option ${m===f.pago?"selected":""}>${m}</option>`).join("")}</select></label>${i("envio","Valor del despacho",'inputmode="numeric"')}</div>
+<h4>Productos</h4>${vistaOrigenChat(f)}${!items.length&&f.productos?`<p class="dpidio"><small>El cliente pidió</small>${H(f.productos)}</p>`:items.length&&f.nota?`<p class="dpidio"><small>El cliente pidió</small>${H(f.nota)}</p>`:""}
+${vistaDudas(f)}
+<div class="scan">${ic("box")}<input id="dbus" autocomplete="off" placeholder="Escanea o busca un producto" aria-label="Buscar producto"></div><div id="dsug"></div>
+<div class="ditems">${items.map((x,k)=>`<div class="ditem">${fotoP(x)}<span><b>${H(x.nombre)}</b><small>${clp(x.precio)} c/u</small></span><div class="dcant"><button type="button" data-a="pmenos" data-n="${k}" aria-label="Quitar uno">−</button><b>${x.n}</b><button type="button" data-a="pmas" data-n="${k}" aria-label="Agregar uno">+</button></div><strong>${clp(x.precio*x.n)}</strong><button type="button" class="dx" data-a="pquita" data-n="${k}" aria-label="Sacar de la lista">×</button></div>`).join("")}</div>
+<div class="dform">${i("total","Total de los productos",`inputmode="numeric"${items.length?" readonly":""}`)}</div>
+<p class="dsuma">Total a cobrar <b id="dsuma">${clp(num(f.total)+num(f.envio))}</b></p>
+<div class="dacc">${f.n?`<button class="g dpeligro" data-a="borrar">Borrar</button>`:""}${f.n&&f.estado!=="pendiente"?`<button class="g" data-a="reabrir">Volver a pendiente</button>`:""}<button class="g" data-a="cerrar">Volver</button><button class="b" data-a="guardar">Guardar pedido</button></div>
+${f.foto?`<img class="dfoto" src="${f.foto}" alt="Foto de la entrega">`:""}${f.motivo?`<p><b>No entregado:</b> ${H(f.motivo)}</p>`:""}`}
+
+function vistaRuta(){const r=ruta(),km=largo(r),todos=delDia(),cob=todos.filter(p=>p.estado==="entregado").reduce((a,p)=>a+p.envio,0),costo=Math.round(km*D.zona.costoKm+r.length*D.zona.pagoEntrega);
+const sin=r.filter(p=>!p.pinOk).length;
+return `<div class="dnums"><div><small>Paradas</small><b>${r.length}</b></div><div><small>${TRAZOS.has(vuelta(r).map(kk).join(";"))?"Distancia por calles":"Distancia aprox."}</small><b>${km.toFixed(1).replace(".",",")} km</b></div><div><small>Costo del recorrido</small><b>${clp(costo)}</b></div><div><small>Costo por despacho</small><b>${r.length?clp(Math.round(costo/r.length)):"—"}</b></div><div><small>Despachos que pagan los clientes</small><b>${clp(r.reduce((a,p)=>a+p.envio,0))}</b></div><div><small>Despachos ya entregados</small><b>${clp(cob)}</b></div></div>
+${sin?`<p class="dalerta">${sin} pedido${sin===1?" tiene":"s tienen"} el pin sin revisar.</p>`:""}
+<div class="dacc"><button class="b" data-a="optimizar" ${r.length?"":"disabled"}>Ordenar la ruta</button>${enlacesGoogle(r).map((u,i,l)=>`<a class="dlink" target="_blank" rel="noopener noreferrer" href="${u}">Abrir en Google Maps${l.length>1?` (tramo ${i+1})`:""}</a>`).join("")}</div>
+<div class="dmapa alto" id="dmapar"></div>
+<p class="sub">Para cambiar el orden, arrastra un número del mapa sobre otro, o usa las tres rayas de la lista.</p><div class="dlista">${r.map((p,k)=>`<div class="dfila dmov" data-n="${p.n}"><i>${k+1}</i><span><b>${H(p.nombre)}</b><small>${H(p.dir)} · ${H(p.comuna)}</small></span><button type="button" class="dasa" aria-label="Arrastrar para cambiar el orden"><svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button></div>`).join("")||`<div class="vacio">No quedan paradas para este día.</div>`}</div>`}
+
+function vistaRepartidor(){const r=ruta(),hechos=delDia().filter(p=>p.estado==="entregado"||p.estado==="fallido"),sum={};
+hechos.forEach(p=>{if(p.cobro)sum[p.cobro.medio]=(sum[p.cobro.medio]||0)+p.cobro.monto});
+const tarjeta=(p,k)=>{const ab=D.abierto===p.n;return `<div class="drep"><button class="drcab" data-a="abrir" data-n="${p.n}"><i>${k+1}</i><span><b>${H(p.nombre)}</b><small>${H(p.dir)} · ${H(p.comuna)}</small></span>${chip(p)}</button>
+${ab?`<div class="drcuerpo">${p.ref?`<p>${H(p.ref)}</p>`:""}<p class="dprod">${H(p.productos)}</p><p class="dcobro">${cobroTxt(p)}</p>
+<div class="dbots"><a class="dlink" href="tel:${H(p.tel.replace(/[^\d+]/g,""))}">${ICO_D.tel}Llamar</a><a class="dlink" target="_blank" rel="noopener noreferrer" href="https://waze.com/ul?ll=${p.lat},${p.lng}&navigate=yes">${ICO_D.pin}Waze</a><a class="dlink" target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}">${ICO_D.pin}Maps</a></div>
+${p.estado==="pendiente"?`<button class="b dg" data-a="salir" data-n="${p.n}">Voy en camino</button>`:`
+<label class="dlink">Sacar foto de la entrega<input type="file" accept="image/*" capture="environment" data-f="foto" data-n="${p.n}" hidden></label>${p.foto?`<img class="dfoto" src="${p.foto}" alt="Foto de la entrega">`:""}
+${p.pagado?"":`<label>Cómo pagó<select id="dmedio">${MEDIOS.map(m=>`<option ${m===p.pago?"selected":""}>${m}</option>`).join("")}</select></label><label>Cuánto recibió<input id="dmonto" inputmode="numeric" value="${porCobrar(p)}"></label>`}
+<button class="b dg" data-a="entregado" data-n="${p.n}">Entregado</button>
+<label>Si no se pudo entregar<select id="dmotivo"><option value="">Elige el motivo</option>${MOTIVOS.map(m=>`<option>${m}</option>`).join("")}</select></label><button class="g dg" data-a="fallido" data-n="${p.n}">No se pudo entregar</button>`}</div>`:""}</div>`};
+return `<div class="dmovil"><div class="dhd"><h2>Reparto</h2><button class="g" data-a="salirRep">Cerrar</button></div>${r.map(tarjeta).join("")||`<div class="vacio">No quedan entregas.</div>`}
+<div class="dnums">${MEDIOS.map(m=>`<div><small>${m}</small><b>${clp(sum[m]||0)}</b></div>`).join("")}</div>
+${hechos.map(p=>`<div class="dfila"><span><b>${H(p.nombre)}</b><small>${p.estado==="fallido"?H(p.motivo):p.cobro?`Cobrado ${clp(p.cobro.monto)} · ${p.cobro.medio}`:"Ya estaba pagado"}</small></span>${chip(p)}</div>`).join("")}</div>`}
+
+function vistaZona(){const z=D.zona;return `<h3>Tarifa del despacho por comuna</h3>${z.comunas.map((c,i)=>`<div class="dcom"><input data-z="n" data-i="${i}" value="${H(c.n)}" aria-label="Comuna"><input data-z="tarifa" data-i="${i}" value="${c.tarifa}" inputmode="numeric" aria-label="Tarifa"><button class="g" data-a="quitaComuna" data-n="${i}">Quitar</button></div>`).join("")}
+<button class="g" data-a="masComuna">Agregar comuna</button>
+<h3>Costo de repartir</h3><div class="dform"><label>Combustible y desgaste por km<input data-z="costoKm" inputmode="numeric" value="${z.costoKm}"></label><label>Pago al repartidor por entrega<input data-z="pagoEntrega" inputmode="numeric" value="${z.pagoEntrega}"></label>
+<label>Buscar direcciones<select data-z="buscador">${Object.entries(BUSCADORES).map(([k,b])=>`<option value="${k}" ${z.buscador===k?"selected":""}>${b.nombre}</option>`).join("")}</select></label></div>
+<h3>Desde dónde salen los repartos</h3><p class="sub">Arrastra el punto o toca el mapa.</p><div class="dmapa" id="dmapaz"></div>`}
+
+function html(){if(D.repartidor)return vistaRepartidor();
+const cuerpo=D.form?vistaForm():D.tab==="ruta"?vistaRuta():D.tab==="zona"?vistaZona():vistaPedidos();
+return `<div class="card dsp"><div class="dhd"><h2>Día de reparto</h2><input type="date" data-f="dia" value="${D.fecha}" aria-label="Día de reparto"></div>
+<div class="dtb">${[["pedidos","Pedidos"],["ruta","Ruta del día"],["zona","Zona y tarifas"]].map(([k,t])=>`<button class="${D.tab===k?"on":""}" data-a="tab" data-n="${k}">${t}</button>`).join("")}<button data-a="repartidor">Vista del repartidor</button></div>${cuerpo}${popNuevo()}</div>`}
+
+function mapas(){let e;
+if((e=document.getElementById("dmapaf"))){const f=D.form,mueve=(a,o)=>{f.lat=a;f.lng=o;f.pinOk=true};
+dibujarMapa(e,[{lat:f.lat,lng:f.lng,txt:"",mover:mueve}],{alTocar:mueve})}
+else if((e=document.getElementById("dmapar"))){const r=ruta();const calles=TRAZOS.get(vuelta(r).map(kk).join(";"));dibujarMapa(e,[{...D.zona.origen,txt:"L",clase:"local"},...r.map((p,k)=>({lat:p.lat,lng:p.lng,txt:k+1,i:k,canje:j=>{const ns=r.map(x=>x.n);[ns[k],ns[j]]=[ns[j],ns[k]];D.orden[D.fecha]=ns;FALLA.clear();VISTA={center:mapa.getCenter(),zoom:mapa.getZoom()};guardar();aviso(`Parada ${k+1} cambiada con la ${j+1}`);dibuja()}}))],{linea:r.length?calles||(FALLA.has(vuelta(r).map(kk).join(";"))?vuelta(r):null):null,porCalles:!!calles,vista:VISTA});traeCalles(r)}
+else if((e=document.getElementById("dmapaz"))){const pon=(a,o)=>{D.zona.origen={lat:a,lng:o};guardar()};dibujarMapa(e,[{...D.zona.origen,txt:"L",clase:"local",mover:pon}],{alTocar:pon})}
+else if(mapa){mapa.remove();mapa=null}}
+
+function leerForm(){const f=D.form;if(!f)return;document.querySelectorAll(".dsp [data-f]").forEach(x=>{const k=x.dataset.f;if(k!=="dia"&&k!=="archivo")f[k]=k==="total"||k==="envio"?num(x.value):x.value})}
+function dibuja(){const m=document.querySelector("main");if(!m||!D.activa)return;m.innerHTML=html();mapas()}
+function abreForm(datos){const c=comunaDe(datos.comuna);D.form={fecha:D.fecha,envio:c?.tarifa||0,estado:"pendiente",lat:(c||D.zona.origen).lat,lng:(c||D.zona.origen).lng,pinOk:false,...datos};dibuja()}
+
+function ponItems(cambio){leerForm();const f=D.form;if(!f.items?.length&&!f.nota){f.nota=f.productos||"";f.totalAntes=f.total}f.items=f.items||[];cambio(f.items);
+if(f.items.length){f.productos=f.items.map(x=>`${x.n} x ${x.nombre}`).join("\n");f.total=f.items.reduce((a,x)=>a+x.precio*x.n,0)}else{f.productos=f.nota||"";f.total=f.totalAntes||0}
+const y=scrollY;dibuja();scrollTo(0,y)}
+function agregaProd(i){const p=S.prods[i];if(!p)return;ponItems(l=>{const x=l.find(x=>x.cod===p.cod&&x.nombre===p.nombre);if(x)x.n++;else l.push({cod:p.cod,nombre:p.nombre,precio:+p.precio||0,img:p.img||"",n:1})});document.getElementById("dbus")?.focus({preventScroll:true})}
+function sugiere(q){q=q.trim();if(!q)return "";const r=buscar(q).slice(0,6);
+return r.length?`<div class="sugs">${r.map(i=>{const p=S.prods[i];return `<button type="button" data-a="padd" data-n="${i}">${fotoP(p)}<span><b>${H(p.nombre)}</b><small>${clp(+p.precio||0)} · ${p.st[S.suc]} en ${SUC[S.suc]}</small></span><em>+</em></button>`}).join("")}</div>`:`<div class="vacio">No hay productos con ese nombre o código.</div>`}
+document.addEventListener("input",e=>{const x=e.target;if(!D.activa||!D.form||!x.closest("main .dsp"))return;
+if(x.id==="dbus")document.getElementById("dsug").innerHTML=sugiere(x.value);
+else if(x.dataset.f==="envio"||x.dataset.f==="total"){const v=k=>num(document.querySelector(`.dsp [data-f="${k}"]`).value);document.getElementById("dsuma").textContent=clp(v("total")+v("envio"))}});
+document.addEventListener("keydown",e=>{if(e.key!=="Enter"||e.target.id!=="dbus"||!D.form)return;e.preventDefault();const q=e.target.value.trim().toLowerCase();if(!q)return;
+let i=S.prods.findIndex(p=>String(p.cod).toLowerCase()===q||String(p.sku).toLowerCase()===q);if(i<0)i=buscar(q)[0]??-1;if(i<0)return aviso("Código no encontrado",1);agregaProd(i)});
+
+function ajustaDudas(cambio){leerForm();const y=scrollY;cambio(D.form.dudas);dibuja();scrollTo(0,y)}
+const ACC={
+filtro:k=>{D.filtro=k},pedir:()=>{D.pop="menu";D.archivo=""},rango:k=>{D.rango=k;document.querySelectorAll(".dpop [data-a=rango]").forEach(b=>b.classList.toggle("on",b.dataset.n===k));ponChat()},popcierra:()=>{D.pop=null},popwa:()=>{D.pop="wa";D.archivo=""},popotro:()=>{D.pop=null;abreForm({origen:"Otro",nombre:"",tel:"",dir:"",comuna:"",ref:"",productos:"",total:0,pago:"Efectivo"})},
+usaAntes:()=>{leerForm();const a=D.form.anterior,y=scrollY;delete D.form.anterior;ponPedido(D.form,a.d);dibuja();scrollTo(0,y)},
+delige:v=>{const [k,i]=v.split(":").map(Number),d=D.form.dudas[k];D.form.dudas.splice(k,1);ponItems(l=>{const p=S.prods[i],x=l.find(x=>x.cod===p.cod&&x.nombre===p.nombre);if(x)x.n+=d.n;else l.push(itemDe(p,d.n))})},
+dquita:k=>ajustaDudas(l=>l.splice(+k,1)),
+padd:i=>agregaProd(+i),pmas:k=>ponItems(l=>l[+k].n++),pmenos:k=>ponItems(l=>{if(--l[+k].n<1)l.splice(+k,1)}),pquita:k=>ponItems(l=>l.splice(+k,1)),
+tab:k=>{D.tab=k;D.form=null;D.pop=null;if(k==="pedidos")traerWeb()},wa:()=>{D.form={paso:"wa"}},web:()=>{D.form={paso:"web"}},cerrar:()=>{D.form=null},
+nuevo:()=>abreForm({origen:"WhatsApp",nombre:"",tel:"",dir:"",comuna:"",ref:"",productos:"",total:0,pago:"Efectivo"}),
+separar:()=>{const t=document.querySelector('.dsp [data-f="texto"]').value;if(!t.trim())return aviso("Pega primero el mensaje",1);D.pop=null;abreForm(leerPedido(t))},
+importar:()=>importar(document.querySelector('.dsp [data-f="texto"]').value),
+editar:n=>{D.form={...D.pedidos.find(p=>p.n===+n)}},
+guardar:()=>{leerForm();const f=D.form;if(!f.dir?.trim()||!f.comuna)return aviso("Falta la dirección o la comuna",1);if(f.dudas?.length)return aviso("Falta elegir un producto",1);delete f.dudas;delete f.anterior;delete f.repite;f.pagado=f.pago==="Pagado";delete f.texto;delete f.paso;
+if(f.n)Object.assign(D.pedidos.find(p=>p.n===f.n),f);else agregar(f);D.fecha=f.fecha;D.form=null;guardar();aviso("Pedido guardado")},
+borrar:()=>{leerForm();if(!confirm("¿Borrar este pedido?"))return;if(D.form.ext)D.borrados.push(D.form.ext);D.pedidos=D.pedidos.filter(p=>p.n!==D.form.n);D.form=null;guardar()},
+reabrir:()=>{const p=D.pedidos.find(x=>x.n===D.form.n);p.estado="pendiente";delete p.motivo;delete p.cobro;D.form=null;guardar()},
+buscar:async()=>{leerForm();const f=D.form;if(!f.dir||!f.comuna)return aviso("Falta la dirección o la comuna",1);
+/* Nominatim permite como máximo una consulta por segundo */
+if(Date.now()-(D.busco||0)<1100)return aviso("Espera un segundo y vuelve a buscar",1);D.busco=Date.now();
+try{const r=await BUSCADORES[D.zona.buscador].buscar(f.dir,f.comuna);if(!r)aviso("No encontré la dirección: pon el pin a mano",1);else{Object.assign(f,r,{pinOk:false});aviso("Revisa que el pin esté en la puerta")}}catch{aviso("No se pudo buscar: pon el pin a mano",1)}},
+optimizar:async()=>{VISTA=null;FALLA.clear();const ps=ruta(),f=D.fecha;try{await pideTabla([D.zona.origen,...ps])}catch{aviso("Sin conexión al servicio de calles: se ordena en línea recta",1)}D.orden[f]=optimizar(ps).map(p=>p.n);guardar();dibuja()},
+sube:n=>{const o=ruta().map(p=>p.n),i=o.indexOf(+n);if(i>0)[o[i-1],o[i]]=[o[i],o[i-1]];D.orden[D.fecha]=o;guardar()},
+repartidor:()=>{D.repartidor=true;D.form=null;D.abierto=ruta()[0]?.n||0;document.body.classList.add("dsp-rep")},
+salirRep:()=>{D.repartidor=false;document.body.classList.remove("dsp-rep")},
+abrir:n=>{D.abierto=D.abierto===+n?0:+n},
+salir:n=>{D.pedidos.find(p=>p.n===+n).estado="ruta";guardar()},
+entregado:n=>{const p=D.pedidos.find(x=>x.n===+n);if(!p.pagado){const monto=num(document.getElementById("dmonto").value);if(!monto)return aviso("Anota cuánto recibiste",1);p.cobro={medio:document.getElementById("dmedio").value,monto,hora:Date.now()}}p.estado="entregado";D.abierto=ruta()[0]?.n||0;guardar()},
+fallido:n=>{const m=document.getElementById("dmotivo").value;if(!m)return aviso("Elige el motivo",1);const p=D.pedidos.find(x=>x.n===+n);p.estado="fallido";p.motivo=m;D.abierto=ruta()[0]?.n||0;guardar()},
+masComuna:()=>{D.zona.comunas.push({n:"Nueva comuna",tarifa:0,lat:D.zona.origen.lat,lng:D.zona.origen.lng});guardar()},
+quitaComuna:i=>{D.zona.comunas.splice(+i,1);guardar()}};
+
+document.addEventListener("click",async e=>{const b=e.target.closest("main [data-a]");if(!b||!D.activa)return;
+const a=b.dataset.a;await ACC[a](b.dataset.n);
+/* estas acciones ya dibujan o avisan solas: redibujar borraría lo escrito */
+if(["usaAntes","rango","separar","importar","popotro","padd","pmas","pmenos","pquita","delige","dquita"].includes(a))return;
+dibuja()});
+document.addEventListener("change",e=>{const x=e.target;if(!D.activa||!x.closest("main"))return;
+if(x.dataset.f==="dia"){D.fecha=x.value||hoy();D.form=null;return dibuja()}
+if(x.dataset.f==="chat"&&x.files[0]){leeArchivoChat(x.files[0]).then(t=>{D.archivo=t;ponChat()}).catch(()=>aviso("No pude leer ese archivo",1));return}
+if(x.dataset.f==="archivo"&&x.files[0]){x.files[0].text().then(t=>{document.querySelector('.dsp [data-f="texto"]').value=t});return}
+if(x.dataset.f==="foto"&&x.files[0])return ponerFoto(+x.dataset.n,x.files[0]);
+if(x.dataset.f==="comuna"&&D.form){leerForm();const c=comunaDe(x.value);if(c){D.form.envio=c.tarifa;if(!D.form.pinOk){D.form.lat=c.lat;D.form.lng=c.lng}}return dibuja()}
+if(x.dataset.z){const z=D.zona,k=x.dataset.z;if(x.dataset.i!==undefined)z.comunas[+x.dataset.i][k]=k==="tarifa"?num(x.value):x.value.trim();else z[k]=k==="buscador"?x.value:num(x.value);guardar()}});
+/* la foto se achica antes de guardarla */
+async function ponerFoto(n,archivo){try{const img=await createImageBitmap(archivo),k=Math.min(1,900/Math.max(img.width,img.height)),c=document.createElement("canvas");
+c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);D.pedidos.find(p=>p.n===n).foto=c.toDataURL("image/jpeg",.7);guardar();
+/* redibujar no debe borrar lo que el repartidor ya anotó */
+const antes=["dmedio","dmonto","dmotivo"].map(id=>[id,document.getElementById(id)?.value]);dibuja();for(const [id,v] of antes){const x=document.getElementById(id);if(x&&v!==undefined)x.value=v}}catch{aviso("No se pudo leer la foto",1)}}
+
+/* ---------- chat enviado por la extensión «Enviar a Despachos»: solo llena el formulario, no guarda ---------- */
+let ultimoChat="";
+addEventListener("message",e=>{const m=e.data;if(e.source!==window||m?.tipo!=="despachos-chat"||typeof m.texto!=="string"||!esAdm())return;
+const listo=()=>postMessage({tipo:"despachos-ok",id:m.id},"*");if(m.id===ultimoChat)return listo();
+if(D.activa&&D.form&&!D.form.paso&&!confirm("Hay un pedido abierto sin guardar. ¿Reemplazarlo?")){ultimoChat=m.id;return listo()}
+ultimoChat=m.id;abrirDespachos();D.pop=null;D.tab="pedidos";abreForm(leerPedido(m.texto.slice(-20000)));listo()});
+
+/* ---------- enchufe al panel: botón en los menús y contenido dentro de <main> ---------- */
+function botones(){for(const [sel,clase] of [["aside.lado",""],[".mas",""]]){const c=document.querySelector(sel);if(!c||c.querySelector(".dsp-ir"))continue;
+const b=document.createElement("button");b.className="dsp-ir "+clase;b.innerHTML=ICO_D.camion+"Despachos";b.onclick=abrirDespachos;c.appendChild(b)}
+if(!D.activa)return;
+/* en el celular queda marcado «Más», que es desde donde se entra */
+document.querySelectorAll("aside.lado button,.bnav button").forEach(b=>b.classList.toggle("on",b.classList.contains("dsp-ir")||b.getAttribute("onclick")==="masMenu()"));
+const t=document.querySelector(".cab h1"),s=document.querySelector(".cab .h p");if(t)t.textContent="Despachos";if(s)s.textContent="Reparto a domicilio"}
+const esAdm=()=>S.perfil===null||S.perfil===undefined;
+function abrirDespachos(){if(!esAdm())return aviso("Solo el administrador puede hacer esto",1);D.activa=true;D.pop=null;S.mas=false;pintar();traerWeb()}
+window.abrirDespachos=abrirDespachos;
+const pintarSinDsp=pintar;pintar=function(){pintarSinDsp();if(!esAdm()){D.activa=false;document.body.classList.remove("dsp-rep")}if(!esAdm())return;botones();if(D.activa)dibuja()};
+const irSinDsp=ir;ir=function(v){D.activa=false;D.repartidor=false;document.body.classList.remove("dsp-rep");irSinDsp(v)};
+
+document.head.insertAdjacentHTML("beforeend",`<style>.dsp-ir svg{width:22px;height:22px}
+.dsp,.dmovil{display:flex;flex-direction:column;gap:12px;font-family:Outfit,system-ui,sans-serif}.card.dsp{display:flex}
+.dhd{display:flex;justify-content:space-between;align-items:center;gap:10px}.dhd h2,.dsp h3{margin:0}.dhd input{width:auto}
+.dtb,.dacc,.dbots{display:flex;flex-wrap:wrap;gap:8px}.dtb button{font:inherit;font-weight:700;color:inherit;cursor:pointer;border:1px solid var(--bd);background:var(--card);border-radius:99px;padding:10px 16px}.dtb button.on{background:var(--az2,#2f44d6);border-color:transparent;color:#fff}
+.dfila,.drcab{display:flex;align-items:center;gap:12px;width:100%;text-align:left;font:inherit;color:inherit;background:transparent;border:1px solid var(--bd);border-radius:14px;padding:10px 12px}button.dfila,.drcab{cursor:pointer}
+.dfila>span,.drcab>span{flex:1;min-width:0;display:flex;flex-direction:column}.dfila small,.drcab small{color:var(--mu)}
+.dpin.destino{outline:5px solid rgba(47,68,214,.4);outline-offset:1px}
+.dfila>i,.drcab>i,.dpin{display:grid;place-items:center;width:30px;height:30px;flex:none;border-radius:50%;background:#2f44d6;color:#fff;font-style:normal;font-weight:700}
+.dpin{border:3px solid #fff;box-shadow:0 3px 10px rgba(10,16,50,.35);cursor:grab}.dpin.local{background:#ffc93c;color:#1c2a8a}
+.dasa{touch-action:none;cursor:grab;border:0;background:transparent;color:var(--mu);padding:10px;margin:-6px -4px;flex:none}.dasa svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.dlista{display:flex;flex-direction:column;gap:12px}.dmov{user-select:none;background:var(--card)}.dmov.llevando{border-color:#2f44d6;box-shadow:0 10px 26px rgba(10,16,50,.2)}.llevando .dasa{cursor:grabbing}
+.dest{font-style:normal;font-size:12px;font-weight:700;border-radius:99px;padding:4px 12px;white-space:nowrap;background:rgba(128,140,180,.18)}.dest.ruta{background:#e3e8ff;color:#1c2a8a}.dest.entregado{background:#def5ea;color:#11784e}.dest.fallido{background:#fde5e8;color:#c22a3b}
+.dform{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}.dsp label,.dmovil label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.dsp textarea,.dmovil textarea{width:100%;box-sizing:border-box;font:inherit;border:1px solid var(--bd);border-radius:12px;padding:10px;background:var(--card);color:inherit}
+.dmapa{height:300px;border-radius:16px;overflow:hidden;background:var(--soft)}.dmapa.alto{height:420px}.dsinmapa{padding:24px;text-align:center;color:var(--mu)}
+.dnums{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}.dnums div{background:var(--soft);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column}.dnums small{color:var(--mu)}.dnums b{font-size:20px}
+.dalerta{margin:0;padding:8px 12px;border-radius:12px;background:#fff0c7;color:#8a5a00;font-weight:600}.dpeligro{color:#d0202e;margin-right:auto}
+.dlink{display:inline-flex!important;flex-direction:row!important;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--bd);color:inherit;text-decoration:none;font-weight:700;cursor:pointer}.dlink svg{width:18px;height:18px}
+.dcom{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px}.dsp h4{margin:8px 0 0;font-size:16px}.dpidio{margin:0;padding:10px 12px;border-radius:12px;background:var(--soft);white-space:pre-line}.dpidio small{display:block;color:var(--mu);font-weight:600}
+.dsp .scan{margin:0}.dsp .sugs{margin:0}.ditems:empty{display:none}.ditems{display:flex;flex-direction:column;gap:8px}
+.ditem{display:flex;align-items:center;gap:12px;border:1px solid var(--bd);border-radius:14px;padding:8px 12px}.ditem img{width:48px;height:48px;object-fit:contain;background:#fff;border-radius:10px;flex:none}.ditem>span{flex:1;min-width:0;display:flex;flex-direction:column}.ditem small{color:var(--mu)}
+.dcant{display:flex;align-items:center;gap:10px}.dcant button,.dx{font:inherit;font-size:20px;width:36px;height:36px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:inherit;cursor:pointer;flex:none}.dx{border-color:transparent;color:var(--mu)}.ditem strong{min-width:76px;text-align:right}
+.dsuma{margin:0;display:flex;justify-content:space-between;align-items:center;font-weight:600}.dsuma b{font-size:24px}
+@media(max-width:600px){.ditem{flex-wrap:wrap}.ditem>span{flex-basis:calc(100% - 60px)}.ditem strong{margin-left:auto}}
+.dbarra{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}.dbarra p{margin:0;color:var(--mu)}.dbarra p b{color:var(--tx)}.dnuevo{display:flex;align-items:center;gap:8px;min-height:48px}.dnuevo svg{width:20px;height:20px}
+.dpeds{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.dped{display:flex;flex-direction:column;gap:10px;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;cursor:pointer;min-width:0}
+.dpcab{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.dpcab>span{display:flex;flex-direction:column;min-width:0}.dpcab b{font-size:16px}.dped small{color:var(--mu)}
+.dped ul{list-style:none;margin:0;padding:10px 0;border-block:1px solid var(--bd);display:flex;flex-direction:column;gap:6px;flex:1}.dped li{display:flex;gap:8px;align-items:center;font-size:14px}.dped li b{flex:none;min-width:24px;height:24px;border-radius:8px;background:var(--soft);display:grid;place-items:center}
+.dppie{display:flex;justify-content:space-between;align-items:flex-end;gap:10px}.dppie>span{display:flex;flex-direction:column;align-items:flex-end}.dppie strong{font-size:22px}
+.dvelo{position:fixed;inset:0;z-index:60;background:rgba(10,16,50,.45);display:grid;place-items:center;padding:16px}.dpop{width:100%;max-width:480px;max-height:90vh;overflow:auto;background:var(--card,#fff);color:var(--tx);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 60px rgba(10,16,50,.3);box-sizing:border-box}.dpop p{margin:0}
+.dopc{display:flex;flex-direction:column;gap:10px}.dopc button{display:flex;align-items:center;gap:14px;text-align:left;font:inherit;color:inherit;background:transparent;border:1px solid var(--bd);border-radius:16px;padding:14px;cursor:pointer}.dopc button:hover{border-color:#2f44d6}.dopc svg{width:28px;height:28px;color:#2f44d6;flex:none}.dopc span{display:flex;flex-direction:column}.dopc small{color:var(--mu)}
+.dduda{border:1px solid #e0a800;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}.dduda>small{color:var(--mu)}.dchips{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}.dchips button{display:flex;align-items:center;gap:10px;text-align:left;font:inherit;font-size:13px;font-weight:600;color:inherit;background:transparent;border:1px solid var(--bd);border-radius:12px;padding:8px;cursor:pointer}.dchips button:hover{border-color:#2f44d6}.dchips img{width:40px;height:40px;object-fit:contain;background:#fff;border-radius:8px;flex:none}.dchips span{display:flex;flex-direction:column;min-width:0}.dchips small{color:var(--mu)}
+.dfiltro{display:flex;flex-wrap:wrap;gap:8px}.dfiltro button{display:flex;align-items:center;gap:8px;font:inherit;font-weight:700;color:inherit;cursor:pointer;background:var(--soft);border:1px solid transparent;border-radius:99px;padding:8px 14px}.dfiltro button.on{background:var(--card);border-color:#2f44d6;color:#2f44d6}.dfiltro i{font-style:normal;font-size:12px;background:var(--card);border-radius:99px;padding:1px 8px}.dfiltro .on i{background:#2f44d6;color:#fff}
+.dorigen{font-style:normal;font-weight:700;background:var(--soft);border-radius:99px;padding:3px 10px;margin-right:6px}.dweb button{margin-left:8px}
+.dantes{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px dashed var(--bd);border-radius:12px;padding:10px 12px}.dantes span{display:flex;flex-direction:column;min-width:0}.dantes small{color:var(--mu);font-weight:600}
+.dfoto{max-width:100%;width:260px;border-radius:14px}
+.dmovil{max-width:520px;margin:0 auto}.drcuerpo{display:flex;flex-direction:column;gap:10px;padding:10px 4px}.drcuerpo p{margin:0}.dprod{white-space:pre-line}.dcobro{font-size:22px;font-weight:800}.dg{width:100%;min-height:52px;font-size:17px}
+.dbots>a{flex:1}
+body.dsp-rep aside.lado,body.dsp-rep .bnav,body.dsp-rep .cab,body.dsp-rep .pruebas{display:none!important}
+@media(prefers-reduced-motion:no-preference){.dsp,.dmovil{animation:dfundir .2s ease-out}@keyframes dfundir{from{opacity:.35}}}</style>`);
+})();
+
+</script><script>
+
+/* ===== Aula virtual: videos cortos por sección. El catálogo (aula_videos.json) se pega al generar el panel ===== */
+const AULA=[
+{"id":"vender-cobrar","seccion":"Vender","titulo":"Cobrar una venta","rol":"todos","archivo":"aula/vender-cobrar.mp4","duracion":"0:40"},
+{"id":"vender-descuento","seccion":"Vender","titulo":"Aplicar un descuento","rol":"todos","archivo":"","duracion":""},
+{"id":"vender-devolucion","seccion":"Vender","titulo":"Hacer una devolución","rol":"todos","archivo":"","duracion":""},
+{"id":"vender-fiado","seccion":"Vender","titulo":"Vender fiado","rol":"todos","archivo":"","duracion":""},
+{"id":"productos-buscar","seccion":"Productos","titulo":"Buscar un producto y ver su stock","rol":"todos","archivo":"","duracion":""},
+{"id":"productos-editar","seccion":"Productos","titulo":"Crear y editar productos","rol":"admin","archivo":"","duracion":""},
+{"id":"productos-contar","seccion":"Productos","titulo":"Contar el inventario","rol":"admin","archivo":"","duracion":""},
+{"id":"stock-ingreso","seccion":"Stock","titulo":"Ingresar mercadería","rol":"todos","archivo":"","duracion":""},
+{"id":"stock-traspaso","seccion":"Stock","titulo":"Traspasar entre locales","rol":"todos","archivo":"","duracion":""},
+{"id":"stock-envasado","seccion":"Stock","titulo":"Envasar a granel","rol":"todos","archivo":"","duracion":""},
+{"id":"stock-pedidos","seccion":"Stock","titulo":"Hacer un pedido","rol":"todos","archivo":"","duracion":""},
+{"id":"stock-reponer","seccion":"Stock","titulo":"Reponer la sala","rol":"todos","archivo":"","duracion":""},
+{"id":"docs-guias","seccion":"Documentos","titulo":"Guías de despacho","rol":"todos","archivo":"","duracion":""},
+{"id":"docs-facturas","seccion":"Documentos","titulo":"Facturar entre empresas","rol":"admin","archivo":"","duracion":""},
+{"id":"caja-abrir","seccion":"Caja","titulo":"Abrir la caja","rol":"todos","archivo":"","duracion":""},
+{"id":"caja-cerrar","seccion":"Caja","titulo":"Cerrar la caja","rol":"todos","archivo":"","duracion":""},
+{"id":"clientes-fidelizacion","seccion":"Clientes y fidelización","titulo":"Clientes y tarjeta de sellos","rol":"todos","archivo":"","duracion":""},
+{"id":"admin-vendedores","seccion":"Administración","titulo":"Administrar vendedores","rol":"admin","archivo":"","duracion":""},
+{"id":"admin-computadores","seccion":"Administración","titulo":"Aprobar computadores","rol":"admin","archivo":"","duracion":""},
+{"id":"despachos","seccion":"Despachos","titulo":"Despachos","rol":"todos","archivo":"","duracion":"","pronto":true}
+]
+;
+S.au={q:""};
+Object.values(PERMISOS).forEach(p=>p.vistas.push("aula"));
+IC.aula='<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/>';
+IC.lupa='<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>';
+MAS.push(["aula","aula","Aula virtual"]);
+const auClave=()=>"aula_vistos_"+(S.perfil===null?"admin":String(S.perfil));
+function auVistos(){try{return JSON.parse(localStorage.getItem(auClave()))||{}}catch(e){return {}}}
+function auMarca(id,si){const v=auVistos();si?v[id]=1:delete v[id];try{localStorage.setItem(auClave(),JSON.stringify(v))}catch(e){}}
+const auMios=()=>AULA.filter(v=>v.rol!=="admin"||S.perfil===null);
+const auNorm=t=>String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const AU_PLAY=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7.5v9l7.5-4.500z" fill="currentColor"/></svg>`;
+const AU_OK=`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.500l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+function auFila(v,visto){const estado=v.pronto?"Pronto":!v.archivo?"Video en camino":visto?"Visto":v.duracion||"Por ver";
+return `<button class="aufila ${visto?"visto":""}" ${v.pronto?"disabled":`onclick="auAbre('${v.id}')"`}><i>${visto?AU_OK:AU_PLAY}</i><span><b>${esc(v.titulo)}</b><small>${esc(estado)}</small></span></button>`}
+function auLista(){const q=auNorm(S.au.q.trim()),vistos=auVistos(),l=auMios().filter(v=>auNorm(v.titulo+" "+v.seccion).includes(q));
+if(!l.length)return `<div class="vacio">No hay videos con esa búsqueda.</div>`;
+return [...new Set(l.map(v=>v.seccion))].map(s=>`<h3 class="nivel">${esc(s)}</h3><div class="aurejilla">${l.filter(v=>v.seccion===s).map(v=>auFila(v,!!vistos[v.id])).join("")}</div>`).join("")}
+function auAvance(){const l=auMios().filter(v=>!v.pronto),vistos=auVistos(),n=l.filter(v=>vistos[v.id]).length;
+return `<span>${n} de ${l.length} vistos</span><div class="aubarra" role="progressbar" aria-valuemin="0" aria-valuemax="${l.length}" aria-valuenow="${n}"><i style="width:${l.length?n/l.length*100:0}%"></i></div>`}
+function auBusca(v){S.au.q=v;$("#aul").innerHTML=auLista()}
+function auRefresca(){const a=$("#aua"),l=$("#aul");if(a)a.innerHTML=auAvance();if(l)l.innerHTML=auLista()}
+VISTAS.aula=()=>`<div class="card aucard"><h2>Aula virtual</h2><div class="sub">Videos cortos para aprender a usar el panel</div><div class="auavance" id="aua">${auAvance()}</div>
+<div class="scan">${ic("lupa")}<input id="auq" autocomplete="off" placeholder="Busca un video" value="${esc(S.au.q)}" oninput="auBusca(this.value)"></div><div id="aul">${auLista()}</div></div>`;
+/* el reproductor va sobre la pantalla: así volver a pintar no corta el video */
+function auAbre(id){const v=auMios().find(x=>x.id===id);if(!v)return;const o=document.createElement("div");o.className="velo auvelo";
+const marco=v.archivo?`<div class="aumarco cargando"><video controls playsinline preload="metadata" src="${esc(v.archivo)}"></video></div>`:`<div class="aumarco"><span>Video en camino</span></div>`;
+o.innerHTML=`<div class="card hoja" role="dialog" aria-label="${esc(v.titulo)}"><h2>${esc(v.titulo)}</h2><div class="sub">${esc(v.seccion)}${v.duracion?" · "+esc(v.duracion):""}</div>${marco}
+<div class="fpie"><button class="g" data-cerrar>Cerrar</button>${v.archivo?`<button class="b" data-visto>${auVistos()[id]?"Quitar visto":"Marcar visto"}</button>`:""}</div></div>`;
+const cerrar=()=>{o.remove();removeEventListener("keydown",tecla);auRefresca()},tecla=e=>{if(e.key==="Escape")cerrar()};
+addEventListener("keydown",tecla);
+o.onclick=e=>{if(e.target===o||e.target.closest("[data-cerrar]"))cerrar();else if(e.target.closest("[data-visto]")){auMarca(id,!auVistos()[id]);cerrar()}};
+document.body.appendChild(o);
+const t=o.querySelector("video");if(t){const m=t.parentNode;t.onloadedmetadata=()=>m.classList.remove("cargando");t.onended=()=>{auMarca(id,true);o.querySelector("[data-visto]").textContent="Quitar visto"};
+t.onerror=()=>{m.classList.remove("cargando");m.innerHTML="<span>No se pudo cargar el video</span>"}}}
+document.head.insertAdjacentHTML("beforeend",`<style>.aucard .scan{margin:10px 0}.auavance{display:flex;align-items:center;gap:12px;margin-top:10px;color:var(--mu)}.aubarra{flex:1;height:8px;border-radius:8px;background:var(--tinte);overflow:hidden}.aubarra i{display:block;height:100%;background:var(--az2)}
+.aurejilla{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.aufila{display:flex;gap:12px;align-items:center;text-align:left;font:inherit;color:inherit;background:transparent;border:1px solid var(--bd);border-radius:14px;padding:10px 12px;cursor:pointer}.aufila:hover{border-color:var(--az2)}.aufila:disabled{opacity:.55;cursor:default;border-color:var(--bd)}
+.aufila i{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--tinte);color:var(--az2)}.aufila.visto i{background:var(--az2);color:#fff}.aufila svg{width:22px;height:22px}.aufila span{display:flex;flex-direction:column;min-width:0}.aufila small{color:var(--mu)}
+.velo.auvelo{display:grid;place-items:center;padding:16px;overflow:auto;animation:aufundido .2s}.auvelo .hoja{width:min(760px,100%);margin:0}
+.aumarco{display:grid;place-items:center;aspect-ratio:16/9;margin:12px 0;border-radius:14px;overflow:hidden;background:var(--soft);color:var(--mu)}.aumarco video{width:100%;height:100%;background:#000}
+.aumarco.cargando{animation:skp 1.2s infinite}.aumarco.cargando video{opacity:0}
+@media(max-width:700px){.cab .h{flex:1 0 100%}}
+@keyframes aufundido{from{opacity:0}}</style>`);
+
+;pintar();</script><!--/modulos--></body>
 </html>

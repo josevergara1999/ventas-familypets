@@ -3992,17 +3992,20 @@ body.perfil-lim [onclick^="pruebaEscaneo"],body.perfil-lim .volver[onclick="modo
 const pedidosSucursal=VISTAS.pedidos;
 /* el administrador atiende cada pedido como la casa matriz a la que se lo pidieron */
 function comoMatriz(p){const antes=S.suc;if(S.perfil===null)S.suc=p.de;const h=tarjetaPedido(p);S.suc=antes;return h}
-function grupoAtiende(titulo,l){return l.length?`<h3 class="nivel">${titulo}</h3><div class="peds">${l.map(comoMatriz).join("")}</div>`:""}
+function grupoAtiende(titulo,l,color){return l.length?`<section class="grupop ${color}"><h3>${titulo}<b>${l.length}</b></h3><div class="peds">${l.map(comoMatriz).join("")}</div></section>`:""}
 const preparaEnLocal=preparaPedido;
 preparaPedido=function(n){const p=S.pedidos.find(x=>x.n===n);if(S.perfil===null&&S.suc!==p.de){S.suc=p.de;S.cart=[]}preparaEnLocal(n)};
 VISTAS.pedidos=()=>{if(tipoPerfil(S.perfil)==="sucursal")return pedidosSucursal();
 const l=S.pedidos.filter(p=>S.perfil===null||p.de===S.suc||p.para===S.suc),de=e=>l.filter(p=>p.estado===e),resto=l.filter(p=>p.estado!=="Pendiente"&&p.estado!=="Autorizado");
 const pend=de("Pendiente").filter(p=>S.perfil===null||p.de===S.suc),mios=de("Pendiente").filter(p=>!pend.includes(p));
 const t=document.createElement("div");t.innerHTML=pedidosSucursal();const form=t.firstElementChild;form.querySelector(".avisop")?.remove();form.querySelector("h2").remove();
-return `<div class="card stkc listaped"><h2>Pedidos por autorizar</h2>${pend.length?`<div class="peds">${pend.map(comoMatriz).join("")}</div>`:`<div class="vacio">No hay pedidos por autorizar.</div>`}
-${grupoAtiende("Autorizados, falta enviar",de("Autorizado"))}${grupoAtiende("Esperando respuesta",mios)}${grupoAtiende("En camino",resto)}</div>
+return `<div class="card stkc listaped">${grupoAtiende("Pedidos por autorizar",pend,"amar")||`<h2>Pedidos por autorizar</h2><div class="vacio">No hay pedidos por autorizar.</div>`}
+${grupoAtiende("Autorizados, falta enviar",de("Autorizado"),"azul")}${grupoAtiende("Esperando respuesta",mios,"amar")}${grupoAtiende("En camino",de("Enviado"),"verde")}${grupoAtiende("Ya cerrados",resto.filter(p=>p.estado!=="Enviado"),"gris")}</div>
 <button class="plegar" aria-expanded="${!!S.f.nuevo}" onclick="S.f.nuevo=!S.f.nuevo;pintar()"><span>+ Crear un pedido</span><i>${S.f.nuevo?"▴":"▾"}</i></button>${S.f.nuevo?form.outerHTML:""}`};
-document.head.insertAdjacentHTML('beforeend',`<style>.listaped{max-width:1200px}.plegar{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:1200px;margin:14px auto;padding:14px 18px;border:2px dashed rgba(128,136,170,.45);border-radius:16px;background:transparent;color:inherit;font:800 15px inherit;cursor:pointer}.plegar i{font-style:normal}</style>`);
+document.head.insertAdjacentHTML('beforeend',`<style>.listaped{max-width:1200px}.plegar{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:1200px;margin:14px auto;padding:14px 18px;border:2px dashed rgba(128,136,170,.45);border-radius:16px;background:transparent;color:inherit;font:800 15px inherit;cursor:pointer}.plegar i{font-style:normal}
+.grupop:first-child{margin-top:0}.grupop{--c:128,136,170;margin-top:22px;padding:14px;border-radius:18px;background:rgba(var(--c),.11);border:1px solid rgba(var(--c),.35)}.grupop.azul{--c:47,68,214}.grupop.verde{--c:22,150,84}.grupop.amar{--c:232,164,0}
+.grupop h3{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:17px}.grupop h3::before{content:"";width:12px;height:12px;border-radius:50%;background:rgb(var(--c))}.grupop h3 b{min-width:26px;padding:1px 8px;border-radius:99px;background:rgb(var(--c));color:#fff;font-size:13px;text-align:center}
+.grupop .peds{margin:0}.grupop .ped{background:var(--card,#fff);border:2px solid rgba(var(--c),.6)}</style>`);
 
 /* ===== autorizar, rechazar y preparar: solo administrador ===== */
 const soloAdmin=f=>function(...a){if(S.perfil!==null)return aviso("Solo el administrador puede hacer esto",1);return f.apply(this,a)};

@@ -4006,8 +4006,8 @@ VISTAS.pedidos=()=>{if(tipoPerfil(S.perfil)==="sucursal")return pedidosSucursal(
 const l=S.pedidos.filter(p=>S.perfil===null||p.de===S.suc||p.para===S.suc),de=e=>l.filter(p=>p.estado===e),resto=l.filter(p=>p.estado!=="Pendiente"&&p.estado!=="Autorizado");
 const pend=de("Pendiente").filter(p=>S.perfil===null||p.de===S.suc),mios=de("Pendiente").filter(p=>!pend.includes(p));
 const t=document.createElement("div");t.innerHTML=pedidosSucursal();const form=t.firstElementChild;form.querySelector(".avisop")?.remove();form.querySelector("h2").remove();
-return `<div class="card stkc listaped">${listaAutorizar(pend)}
-${grupoAtiende("Autorizados, falta enviar",de("Autorizado"),"azul")}${grupoAtiende("Esperando respuesta",mios,"amar")}${grupoAtiende("En camino",de("Enviado"),"verde")}${grupoAtiende("Ya cerrados",resto.filter(p=>p.estado!=="Enviado"),"gris")}</div>
+const marcha=`${grupoAtiende("Autorizados, falta enviar",de("Autorizado"),"azul")}${grupoAtiende("Esperando respuesta",mios,"amar")}${grupoAtiende("En camino",de("Enviado"),"verde")}${grupoAtiende("Ya cerrados",resto.filter(p=>p.estado!=="Enviado"),"gris")}`;
+return `<div class="card stkc listaped">${listaAutorizar(pend)}</div>${marcha.trim()?`<div class="card stkc listaped enmarcha"><h2>Ya autorizados y en marcha</h2>${marcha}</div>`:""}
 <button class="plegar" aria-expanded="${!!S.f.nuevo}" onclick="S.f.nuevo=!S.f.nuevo;pintar()"><span>+ Crear un pedido</span><i>${S.f.nuevo?"▴":"▾"}</i></button>${S.f.nuevo?form.outerHTML:""}`};
 document.head.insertAdjacentHTML('beforeend',`<style>.listaped{max-width:1200px}.plegar{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:1200px;margin:14px auto;padding:14px 18px;border:2px dashed rgba(128,136,170,.45);border-radius:16px;background:transparent;color:inherit;font:800 15px inherit;cursor:pointer}.plegar i{font-style:normal}
 .grupop:first-child{margin-top:0}.grupop{--c:128,136,170;margin-top:22px;padding:14px;border-radius:18px;background:rgba(var(--c),.11);border:1px solid rgba(var(--c),.35)}.grupop.azul{--c:47,68,214}.grupop.verde{--c:22,150,84}.grupop.amar{--c:232,164,0}
@@ -4022,6 +4022,7 @@ document.head.insertAdjacentHTML('beforeend',`<style>.listaped{max-width:1200px}
 .aup{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));column-gap:28px;padding:4px 18px 10px;border-top:1px solid rgba(128,136,170,.2)}.aup .pl{padding:8px 0;border-bottom:1px solid rgba(128,136,170,.14);min-width:0}.aup .pl input{border-radius:10px;font-weight:700}
 .aua{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 18px;background:rgba(128,136,170,.08)}.aua label{display:flex;align-items:center;gap:8px;margin:0 auto 0 0;font-size:13px;font-weight:600}.aua select{width:auto;margin:0}.aua .motivo-r{flex:1;min-width:180px}.aua .fpie{display:flex;gap:10px;margin:0}
 @media(max-width:700px){.aucab{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:14px}.aures{grid-column:1;grid-row:2;text-align:left}.aucab i{grid-column:2;grid-row:1/3}.aup{grid-template-columns:1fr;padding:4px 14px 10px}.aua{padding:14px}.aua label{width:100%}.aua select{flex:1}.aua .fpie{width:100%;display:grid;grid-template-columns:1fr 1fr}.aua .motivo-r{flex-basis:100%}}
+.listaped.enmarcha{margin-top:40px}.enmarcha h2{margin:0 0 14px}.enmarcha h2+.grupop{margin-top:0}
 .grupop .peds{margin:0}.grupop .ped{background:var(--card,#fff);border:2px solid rgba(var(--c),.6)}</style>`);
 
 /* ===== autorizar, rechazar y preparar: solo administrador ===== */
@@ -4547,6 +4548,22 @@ return h.slice(0,i)+nota+h.slice(i)};
 function irAFactura(k,hecha){ir("documentos");S.pf.doc="entre";verComprador(k);if(hecha)verPF("fact")}
 document.head.insertAdjacentHTML("beforeend",`<style>.pjunto{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px;padding:10px 12px;border-radius:12px;background:#e3f6ea;color:#14603a;font-size:14px}.pfalta{margin:8px 0;font-size:13px;font-weight:600;color:#a15c00}
 .penlace{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(128,140,180,.12);font-size:13px;font-weight:600}</style>`);
+
+/* ===== animación en todo el panel: solo fundidos. Al cambiar de pantalla entra todo; dentro de la misma, solo lo nuevo ===== */
+let pantallaAntes="",pedAntes=new Set(),habiaVelo=false;
+const pintarSinFundido=pintar;
+pintar=function(){pintarSinFundido();
+const k=[S.v,S.tab,S.suc,S.perfil,S.pr?.cat,S.pr?.sc,S.pr?.contar,S.pf?.ver,S.pf?.quien,S.pf?.doc].join("|"),velo=$("main .velo");
+const peds=[...document.querySelectorAll("main [data-ped]")],claves=new Set(peds.map(e=>e.dataset.ped+"|"+e.className.split(" ")[0]+"|"+(e.closest("section")?.className||"")));
+if(k!==pantallaAntes)sube("main>*");
+else peds.forEach(e=>{if(!pedAntes.has(e.dataset.ped+"|"+e.className.split(" ")[0]+"|"+(e.closest("section")?.className||"")))mueve(e)});
+if(velo&&!habiaVelo)mueve(velo);
+pantallaAntes=k;pedAntes=claves;habiaVelo=!!velo};
+/* ventanas que se abren encima y pedidos que se despliegan */
+new MutationObserver(l=>l.forEach(m=>m.addedNodes.forEach(n=>{if(n.classList?.contains("velo"))mueve(n)}))).observe(document.body,{childList:true});
+const abreSinFundido=abreAutorizar;
+abreAutorizar=function(b,n){abreSinFundido(b,n);if(ABIERTOS.has(n))mueve(b.parentElement.querySelector(".aucuerpo"))};
+document.head.insertAdjacentHTML("beforeend",`<style>@media(prefers-reduced-motion:no-preference){button,input,select,.aufila,.ped,.card{transition:background-color .2s,border-color .2s,box-shadow .2s,opacity .2s}.aucab:hover i,.aumas:hover{background:rgba(47,68,214,.2)}.aufila:hover{box-shadow:0 8px 24px rgba(28,42,138,.14)}}</style>`);
 /* ===== panel conectado a Supabase: ingreso con correo, clave y código de Google Authenticator ===== */
 if(window.BASE){
 const B=window.BASE;const lee=(d,k)=>{try{return JSON.parse(d.getItem(k))}catch(e){return null}};

@@ -4306,16 +4306,63 @@ ${S.repos.length?S.repos.map(filaRepo).join(""):`<div class="vacio">Todavía no 
 ${rev.length?`<h3 class="nivel">Revisar en la repisa</h3><p class="sub">El sistema dice que la sala no tiene, pero en bodega sí. Si quedan en la repisa, alguien no anotó.</p>${rev.map(i=>`<div class="vta"><span><b>${esc(S.prods[i].nombre)}</b></span><b>${S.prods[i].st[BODEGA_FP]} en bodega</b></div>`).join("")}`:""}
 ${S.perfil===null?`<button class="b grande" data-facturar>Facturar a INAFRUT</button>`:""}</div>`;
 v.onclick=e=>{if(e.target===v||e.target.closest("[data-cerrar]"))v.remove();else if(e.target.closest("[data-facturar]")){v.remove();ir('documentos');S.pf.doc="entre";verComprador(1)}};document.body.appendChild(v)}
-VISTAS.reponer=()=>{if(S.suc!==BODEGA_FP&&S.suc!==SALA_IN)return `<div class="card stkc"><h2>Reponer tienda</h2><p>Esto se usa en Bodega, donde está la sala de venta de INAFRUT.</p><button class="b grande" onclick="cambiarSuc(${BODEGA_FP});irTab('reponer')">Ir a Bodega</button></div>`;
+VISTAS.reponer=()=>{if(S.suc!==BODEGA_FP)return `<div class="card stkc"><h2>Reponer tienda</h2><p>Esto se usa en Bodega, donde está la sala de venta de INAFRUT.</p><button class="b grande" onclick="cambiarSuc(${BODEGA_FP});irTab('reponer')">Ir a Bodega</button></div>`;
 const h=deHoyRepo(),u=mil3(h.reduce((a,r)=>a+unidadesRepo(r),0));
 return `<div class="rbar"><span><b>Hoy</b> ${h.length?`${h.length} ${h.length===1?"reposición":"reposiciones"} · ${u} unidades`:"todavía no se anota nada"}</span><button class="g" onclick="historialRepo()">Ver historial</button></div>`
 +zonas(buscador("Escanea o busca lo que sacaste de bodega"),"Lo que repusiste",S.lineas.length,lineasRepo()+campoQuien()+boton("okReponer()",S.lineas.length?`Anotar ${totalU()} unidades`:"Anotar",S.lineas.length))};
 document.head.insertAdjacentHTML("beforeend",`<style>.rrepo{flex-wrap:wrap;align-items:center;gap:10px}.rrepo>span{flex:1;min-width:180px}.rrepo em{font-style:normal;font-size:12px;opacity:.7}
-@media(min-width:1001px){.seg.stk{grid-template-columns:repeat(6,1fr)}}@media(max-width:1000px){.seg.stk button:last-child{grid-column:auto}}
+@media(min-width:1001px){.seg.stk{grid-template-columns:repeat(var(--tabs,6),1fr)}}@media(max-width:1000px){.seg.stk button:last-child{grid-column:auto}.seg.stk button:last-child:nth-child(odd){grid-column:1/-1}}
 .rprod{display:flex;align-items:center;gap:10px;margin-top:6px}
 .rbar{display:flex;justify-content:space-between;align-items:center;gap:10px;max-width:1200px;margin:0 auto 10px;padding:8px 8px 8px 14px;border-radius:14px;background:rgba(128,140,180,.12)}
 .velo.hrepo{display:grid;place-items:center;padding:16px;overflow:auto}.hrepo .hoja{width:min(640px,100%);max-height:85vh;overflow:auto;margin:0}.hcab{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .rres{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.rres div{display:flex;flex-direction:column;border:1px solid rgba(128,140,180,.35);border-radius:14px;padding:10px 12px}.rres b{font-size:22px}.rres small{opacity:.65}</style>`);
+/* «Reponer tienda» sale solo en Bodega: en los demás locales ni se ve */
+const pintarSoloBodega=pintar;
+pintar=function(){if(S.v==="stock"&&S.tab==="reponer"&&S.suc!==BODEGA_FP)S.tab="ingreso";pintarSoloBodega();
+const seg=$(".seg.stk");if(!seg)return;if(S.suc!==BODEGA_FP)seg.querySelector("button[onclick=\"irTab('reponer')\"]")?.remove();seg.style.setProperty("--tabs",seg.children.length)};
+
+/* ===== Productos, igual que Inventario: buscador, carpetas y lista con foto y stock =====
+   Los locales solo miran; el administrador además edita y ve los costos. */
+S.pr={q:"",cat:"",sc:"",ver:30,contar:false};
+const esAdmin=()=>S.perfil===null;
+PERMISOS.sucursal.vistas.push("productos");
+editar=soloAdmin(editar);guardar=soloAdmin(guardar);
+function filaPR(i){const p=S.prods[i],n=p.st[S.suc];return `<button class="prfila" onclick="fichaPR(${i})"><span class="pfoto">${fotoP(p)}</span><span class="prn"><b>${esc(p.nombre)}</b><small>${esc(p.sku)}</small></span><span class="prs ${n<=3?"mal":""}">${n} ${unidad(p)}</span><strong>${clp(p.precio)}${p.granel?"/kg":""}</strong></button>`}
+function listaPR(){const {q,cat,sc,ver}=S.pr,subs=cat?CATS[cat]||[]:[],filas=l=>`<div class="prlista">${l.slice(0,ver).map(filaPR).join("")||`<div class="vacio">No hay productos aquí.</div>`}${l.length>ver?`<button class="g ancho" onclick="S.pr.ver+=30;pintar()">Ver más</button>`:""}</div>`;
+if(q.trim())return filas(buscar(q.trim(),()=>true));
+const miga=cat?`<div class="miga"><button onclick="abrePR('','')">Carpetas</button> › ${sc?`<button onclick="abrePR(S.pr.cat,'')">${esc(cat)}</button> › <b>${esc(sc)}</b>`:`<b>${esc(cat)}</b>`}</div>`:"";
+if(cat&&(sc||!subs.length))return miga+filas(S.prods.map((p,i)=>i).filter(i=>S.prods[i].cat===cat&&(!sc||S.prods[i].sc===sc)));
+return miga+`<div class="carpetas mini">${(cat?subs:Object.keys(CATS)).map((t,k)=>`<button class="carpeta" onclick="entraPR(${k})">${folder(t,cat)}<span class="ft"><b>${esc(t)}</b></span></button>`).join("")}</div>`}
+function abrePR(cat,sc){Object.assign(S.pr,{cat,sc,ver:30});pintar()}
+function entraPR(k){S.pr.cat?abrePR(S.pr.cat,CATS[S.pr.cat][k]):abrePR(Object.keys(CATS)[k],"")}
+function buscaPR(v){S.pr.q=v;S.pr.ver=30;$("#prl").innerHTML=listaPR()}
+/* un código escaneado abre la ficha directo */
+function enterPR(){const q=S.pr.q.trim().toLowerCase();if(!q)return;let i=S.prods.findIndex(p=>String(p.cod).toLowerCase()===q||String(p.sku).toLowerCase()===q);if(i<0)i=buscar(q,()=>true)[0]??-1;if(i<0)return aviso("Código no encontrado",1);fichaPR(i)}
+function fichaPR(i){const p=S.prods[i],v=document.createElement("div");v.className="velo prficha";
+v.innerHTML=`<div class="card hoja" role="dialog" aria-label="${esc(p.nombre)}"><div class="prcab"><span class="pfoto">${fotoP(p)}</span><span><b>${esc(p.nombre)}</b><small>${esc(p.cat||"")}${p.sc?" · "+esc(p.sc):""}</small><strong>${clp(p.precio)}${p.granel?" el kilo":""}</strong></span></div>
+<div class="prdato"><span>SKU</span><b>${esc(p.sku)}</b></div><div class="prdato"><span>Código de barras</span><b>${esc(p.cod||"—")}</b></div>
+${esAdmin()?`<div class="prdato"><span>Costo (neto)</span><b>${p.costo?clp(p.costo):"—"}</b></div><div class="prdato"><span>Margen</span><b>${p.costo?margen(p).toFixed(0)+"%":"—"}</b></div>`:""}
+<h3 class="nivel">Stock</h3>${SUC.map((n,k)=>`<div class="prdato ${k===S.suc?"prmio":""}"><span>${n}</span><b>${p.st[k]} ${unidad(p)}</b></div>`).join("")}
+<div class="fpie"><button class="g" data-cerrar>Cerrar</button>${esAdmin()?`<button class="b" data-editar>Editar</button>`:""}</div></div>`;
+v.onclick=e=>{if(e.target===v||e.target.closest("[data-cerrar]"))v.remove();else if(e.target.closest("[data-editar]")){v.remove();editar(i)}};document.body.appendChild(v)}
+const productosAntes=VISTAS.productos;
+VISTAS.productos=()=>{if(S.pr.contar&&esAdmin())return `<button class="g prvolver" onclick="contarPR(false)">← Volver a productos</button>`+VISTAS.toma();
+let ficha="";if(S.edit!==null&&esAdmin()){const h=productosAntes(),k=h.indexOf('<div class="card"><div class="hd">');ficha=k>0?h.slice(0,k):""}
+return ficha+`<div class="card prcard"><div class="hd"><div><h2>Productos</h2><div class="sub">${miles(S.prods.length)} productos · stock de ${SUC[S.suc]}${esAdmin()?"":" · solo para consultar"}</div></div>${esAdmin()?`<div class="prbot"><button class="g" onclick="contarPR(true)">Contar inventario</button><button class="b" onclick="editar(-1)">Nuevo producto</button></div>`:""}</div>
+<div class="scan">${ic("box")}<input id="prq" autocomplete="off" placeholder="Escanea o busca un producto" value="${esc(S.pr.q)}" oninput="buscaPR(this.value)" onkeydown="if(event.key==='Enter')enterPR()"></div><div id="prl">${listaPR()}</div></div>`};
+document.head.insertAdjacentHTML("beforeend",`<style>.prcard .scan{margin:10px 0}.prlista{display:flex;flex-direction:column;gap:6px}
+.prfila{display:grid;grid-template-columns:52px minmax(0,1fr) 90px 100px;gap:12px;align-items:center;width:100%;text-align:left;font:inherit;color:inherit;background:transparent;border:1px solid rgba(128,140,180,.3);border-radius:14px;padding:8px 12px;cursor:pointer}.prfila:hover{border-color:#2f44d6}
+.prn{display:flex;flex-direction:column;min-width:0}.prn small{opacity:.6}.prs{text-align:right;white-space:nowrap}.prs.mal{color:#c0392b;font-weight:700}.prfila>strong{text-align:right;white-space:nowrap}
+.velo.prficha{display:grid;place-items:center;padding:16px;overflow:auto}.prficha .hoja{width:min(440px,100%);max-height:88vh;overflow:auto;margin:0}.prcab{display:flex;gap:14px;align-items:center;margin-bottom:10px}.prcab .pfoto{width:96px;height:96px}.prcab>span:last-child{display:flex;flex-direction:column}.prcab small{opacity:.65}.prcab strong{font-size:22px}
+.prdato{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px solid rgba(128,140,180,.22)}.prdato.prmio{font-weight:700;color:#2f44d6}
+@media(max-width:700px){.prfila{grid-template-columns:44px minmax(0,1fr) auto;gap:2px 10px}.prfila .pfoto{grid-row:1/3}.prfila .prs{grid-column:2;text-align:left;font-size:13px}.prfila>strong{grid-column:3;grid-row:1/3}}</style>`);
+/* el inventario ya no está en Stock: se cuenta desde Productos */
+STK.splice(STK.findIndex(t=>t[0]==="toma"),1);
+function contarPR(si){S.f=limpio();S.pr.contar=si;S.tab=si?"toma":"ingreso";pintar();scrollTo(0,0)}
+const irConProductos=ir;ir=function(v){S.pr.contar=false;irConProductos(v)};
+const pintarSinToma=pintar;pintar=function(){if(S.v==="stock"&&S.tab==="toma")S.tab="ingreso";pintarSinToma()};
+document.head.insertAdjacentHTML("beforeend",`<style>.prbot{display:flex;flex-wrap:wrap;gap:8px}.prvolver{margin-bottom:10px}</style>`);
+document.head.insertAdjacentHTML("beforeend",`<style>.prvolver~*{max-width:none!important;margin-left:0!important;margin-right:0!important}</style>`);
 
 /* ===== facturar entre empresas: lo que Family Pet's entrega a INAFRUT (reposiciones) y a Verdi (guías) =====
    Precio al costo (neto). Por ahora vive en memoria: falta la tabla para guardar guías y facturas. */

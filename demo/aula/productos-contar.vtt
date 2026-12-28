@@ -6,14 +6,35 @@ Vamos a contar el inventario.
 00:00:02.350 --> 00:00:04.815
 En Productos, toca Contar inventario.
 
-00:00:05.517 --> 00:00:08.212
+00:00:05.517 --> 00:00:09.271
+El conteo parte de cero: vale lo que tú cuentes, no lo que
+
+00:00:09.271 --> 00:00:10.307
+dice el sistema.
+
+00:00:11.017 --> 00:00:13.712
 Escanea cada producto, o búscalo por su nombre.
 
-00:00:09.717 --> 00:00:11.548
+00:00:15.217 --> 00:00:17.048
 Cada vez que lo marcas, suma uno.
 
-00:00:12.617 --> 00:00:14.881
+00:00:18.117 --> 00:00:21.442
+Si son muchos, no los marques uno por uno: escribe el
+
+00:00:21.442 --> 00:00:21.881
+número.
+
+00:00:22.583 --> 00:00:25.404
+Y si de alguno no queda ninguno, escribe cero.
+
+00:00:29.383 --> 00:00:31.928
+Al lado ves la diferencia con el sistema.
+
+00:00:31.928 --> 00:00:33.728
+Lo que no cuentes, no cambia.
+
+00:00:34.417 --> 00:00:36.681
 Cuando termines, guarda el conteo.
 
-00:00:14.881 --> 00:00:15.348
+00:00:36.681 --> 00:00:37.148
 ¡Listo!

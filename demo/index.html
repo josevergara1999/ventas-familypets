@@ -3910,6 +3910,7 @@ const autorizaSinHora=autoriza;autoriza=function(n){const p=S.pedidos.find(x=>x.
 const tarjetaSinPista=tarjetaPedido;
 tarjetaPedido=function(p){const t=p.estado==="Enviado"&&S.transito.find(x=>x.n===p.guia);let h=tarjetaSinPista(p);
 if(t)h=h.replace(">Enviado</span></div>",">En camino</span></div>");
+if(p.estado==="Pendiente"||p.estado==="Autorizado")return h;
 return h.replace(/<div class="ruta-p">[\s\S]*?<\/div>/,m=>m+pistaPedido(p))};
 
 document.head.insertAdjacentHTML('beforeend',`<style>.trk{display:block;margin:8px 0 2px;text-align:center;--m:calc(50% / var(--n))}

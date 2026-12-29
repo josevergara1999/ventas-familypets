@@ -5443,5 +5443,33 @@ document.head.insertAdjacentHTML("beforeend",`<style>.aucard .scan{margin:10px 0
 @media(max-width:700px){.cab .h{flex:1 0 100%}}
 @keyframes aufundido{from{opacity:0}}</style>`);
 
-;pintar();</script><!--/modulos--></body>
+;pintar();</script><!--/modulos--><script>
+/* Ajustes del 29-12: «Poco stock» corto (los 10 que mas se venden) y pestañas sin forma de capsula.
+   Se enchufa en la demo con demo_modulos.py. En la demo las ventas por producto (p.vend) son de ejemplo. */
+(()=>{
+document.head.insertAdjacentHTML("beforeend",`<style>
+.dtabs button,.ptabs button,.dtb button,.dfiltro button,.fz button.fzchip,.fztabs button,.hfil button,.neglocs button,.fichas button{border-radius:10px}
+.dfiltro i{border-radius:6px}
+.pstock-mas{margin-top:12px;font:inherit;font-weight:700;cursor:pointer;color:inherit;background:var(--soft);border:1px solid var(--bd);border-radius:10px;padding:10px 16px}
+</style>`);
+let todos=false;
+const pintarAntes=pintar;
+pintar=function(){
+  const r=pintarAntes.apply(this,arguments);
+  if(S.v!=="resumen"){todos=false;return r}
+  const card=[...document.querySelectorAll(".card")].find(c=>c.querySelector("h2")?.textContent==="Poco stock");
+  if(!card||!card.querySelector("table"))return r;
+  const bajo=S.prods.filter(p=>p.st[S.suc]<=3).sort((a,b)=>(b.vend||0)-(a.vend||0)||a.st[S.suc]-b.st[S.suc]);
+  const ver=todos?bajo:bajo.slice(0,10);
+  card.querySelector("table").innerHTML=ver.map(p=>`<tr><td>${esc(p.nombre)}</td><td><span class="tag mal">${p.st[S.suc]} ${unidad(p)}</span></td></tr>`).join("");
+  card.querySelector(".sub").textContent=`${SUC[S.suc]} · ${todos||bajo.length<=10?bajo.length+" productos":"los 10 más urgentes de "+bajo.length}, primero lo que más se vende`;
+  card.querySelector(".pstock-mas")?.remove();
+  if(bajo.length>10){
+    card.insertAdjacentHTML("beforeend",`<button class="pstock-mas">${todos?"Ver solo 10":"Ver todos ("+bajo.length+")"}</button>`);
+    card.querySelector(".pstock-mas").onclick=()=>{todos=!todos;pintar()};
+  }
+  return r;
+};
+})();
+</script></body>
 </html>
